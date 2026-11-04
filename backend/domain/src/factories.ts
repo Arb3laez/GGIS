@@ -38,6 +38,7 @@ export function blankItem(description = '', unit = ''): QuoteItem {
     complexity: 'medium',
     salePriceOverride: null,
     pipeLengthM: null,
+    pipePricePerTube: false,
   };
 }
 

@@ -576,6 +576,212 @@ const SOLT: UnitProposalContent = {
     'Cada proyecto empieza con una conversación clara sobre alcance, tiempos, inversión y responsabilidades.',
 };
 
+/** Detección de incendios cuando se suministra o instala (no es un mantenimiento). */
+const FIRE_DETECTION_PROJECT: UnitProposalContent = {
+  ...FIRE,
+  needIntro:
+    'Un sistema de detección de incendios solo protege si está bien diseñado, instalado y probado. Esta propuesta entrega la central, los dispositivos y la infraestructura para que la instalación detecte a tiempo, notifique con claridad y quede documentada.',
+  opportunity:
+    'Suministrar e instalar el sistema de detección, configurarlo, probar cada dispositivo y entregarlo documentado para que la operación quede protegida.',
+  needCaption: 'Un sistema instalado, probado y listo para responder.',
+  needSubcaption: 'Detección temprana con trazabilidad desde el primer día.',
+  architectureIntro:
+    'El sistema combina una central de control, dispositivos de detección, señalización y la infraestructura de canalización y cableado que los conecta. La propuesta cubre cada eslabón de esa cadena.',
+  integration: [
+    'Revisión del alcance y del diseño.',
+    'Suministro de central y dispositivos.',
+    'Canalización, cableado e instalación.',
+    'Programación y configuración.',
+    'Pruebas de detección y notificación.',
+    'Capacitación y garantía.',
+  ],
+  implementationTitle: 'De la instalación\na la confianza',
+  implementationIntro:
+    'El valor del sistema no termina con la instalación del último dispositivo. Incluye programación, pruebas y una entrega que permita operar con claridad.',
+  stages: [
+    {
+      label: 'Etapa 01',
+      title: 'Disponibilidad',
+      text: 'Equipos nacionales: {national}. Importación: {import}. Instalación: {install}.',
+    },
+    {
+      label: 'Etapa 02',
+      title: 'Instalación',
+      text: 'Canalización, cableado, montaje de central, detectores, estaciones y sirenas.',
+    },
+    {
+      label: 'Etapa 03',
+      title: 'Entrega',
+      text: 'Programación, pruebas funcionales, documentación y capacitación básica.',
+    },
+  ],
+  checklist: [
+    'Confirmar alcance, planos y cantidad de dispositivos.',
+    'Coordinar acceso, horarios y permisos del sitio.',
+    'Verificar el punto de energía para la central.',
+    'Definir rutas de canalización y cableado.',
+    'Confirmar la fecha de inicio de la instalación.',
+    'Precisar el alcance de la capacitación.',
+  ],
+  commitment:
+    'Entregar el sistema instalado, programado y probado, con cada prueba documentada y la instalación lista para responder.',
+  includes: [
+    'Suministro de equipos cotizados.',
+    'Instalación y programación del sistema.',
+    'Pruebas de detección y notificación.',
+    'Capacitación básica y documentación.',
+  ],
+};
+
+const FIRE_SUPPRESSION: UnitProposalContent = {
+  ...FIRE,
+  tagline: 'Agua a\npresión.\nCuando\nimporta.',
+  needTitle: 'Un sistema de extinción\nlisto para responder',
+  needIntro:
+    'Un sistema de extinción solo protege si entrega el caudal y la presión que exige el riesgo en el momento en que se necesita. Esta propuesta suministra, instala y prueba el sistema para que responda con la capacidad de diseño.',
+  opportunity:
+    'Implementar el sistema de bombeo y la red contra incendio con equipos adecuados, pruebas hidráulicas de desempeño y una entrega documentada para la operación.',
+  needCaption: 'Caudal y presión disponibles cuando se necesitan.',
+  needSubcaption: 'Un sistema probado contra su curva de desempeño, no solo instalado.',
+  architectureTitle: 'Una extinción confiable,\nde la bomba al último punto',
+  architectureIntro:
+    'El sistema combina el equipo de bombeo, su controlador, la red de tubería y los puntos de descarga. La propuesta cubre cada eslabón, desde la succión hasta la prueba de desempeño.',
+  architectureCaption: 'Cobertura en la operación',
+  flow: ['Bombeo', 'Distribución', 'Descarga'],
+  integration: [
+    'Revisión del alcance y del sitio.',
+    'Suministro del equipo de bombeo.',
+    'Montaje de tubería, acoples y soportes.',
+    'Conexión de controladores y líneas de sensado.',
+    'Pruebas hidráulicas de desempeño.',
+    'Capacitación y garantía.',
+  ],
+  components: [
+    {
+      title: 'Bomba contra incendio',
+      text: 'Entrega el caudal y la presión de diseño del sistema.',
+      patterns: ['bomba', 'pump', 'gpm', 'contraincendio'],
+    },
+    {
+      title: 'Controlador y bomba jockey',
+      text: 'Arranque automático y presión estable en la red.',
+      patterns: ['controlador', 'tablero', 'jockey', 'sensado'],
+    },
+    {
+      title: 'Tubería y acoples',
+      text: 'Red de distribución con acoples y soportería.',
+      patterns: ['tuber', 'acople', 'codo', 'ranurad', 'soport'],
+    },
+    {
+      title: 'Gabinetes y rociadores',
+      text: 'Puntos de descarga en las áreas protegidas.',
+      patterns: ['gabinete', 'rociador', 'sprinkler', 'hidrante', 'siamesa', 'válvula', 'valvula'],
+    },
+  ],
+  stats: [
+    { label: 'Equipos de bombeo', patterns: ['bomba', 'pump', 'gpm'] },
+    { label: 'Tubería y acoples', patterns: ['tuber', 'acople', 'codo'] },
+    { label: 'Puntos de descarga', patterns: ['gabinete', 'rociador', 'hidrante', 'siamesa'] },
+    { label: 'Pruebas de desempeño', patterns: ['prueba', 'pitom'] },
+  ],
+  implementationTitle: 'Del montaje\na la prueba de desempeño',
+  implementationIntro:
+    'El valor del sistema no termina con el montaje. Incluye la conexión, la prueba hidráulica contra la curva del equipo y una entrega que permita operar con claridad.',
+  stages: [
+    {
+      label: 'Etapa 01',
+      title: 'Disponibilidad',
+      text: 'Equipos nacionales: {national}. Importación: {import}. Instalación: {install}.',
+    },
+    {
+      label: 'Etapa 02',
+      title: 'Montaje',
+      text: 'Instalación del equipo de bombeo, tubería, acoples, soportes y líneas de sensado.',
+    },
+    {
+      label: 'Etapa 03',
+      title: 'Pruebas y entrega',
+      text: 'Arranque, prueba hidráulica de desempeño, documentación y capacitación básica.',
+    },
+  ],
+  delivery:
+    'Acta de entrega, inventario, registro de la prueba de desempeño, documentación de los equipos y capacitación básica para la operación.',
+  checklist: [
+    'Confirmar alcance, caudal y presión de diseño.',
+    'Coordinar acceso, horarios y permisos del sitio.',
+    'Verificar el cuarto de bombas y la base del equipo.',
+    'Verificar acometida eléctrica y reserva de agua.',
+    'Confirmar la fecha de inicio del montaje.',
+    'Precisar el alcance de la capacitación.',
+  ],
+  visit: [
+    { title: 'Cuarto de bombas', text: 'Base, succión, descarga y espacio disponible.' },
+    { title: 'Equipo de bombeo', text: 'Bomba principal, jockey y controladores.' },
+    { title: 'Red', text: 'Tubería, acoples, válvulas y soportería.' },
+    { title: 'Puntos de descarga', text: 'Gabinetes, rociadores e hidrantes.' },
+    { title: 'Pruebas', text: 'Prueba hidráulica y registro de resultados.' },
+    { title: 'Entrega', text: 'Documentación y capacitación.' },
+  ],
+  commitment:
+    'Entregar el sistema montado y probado contra su curva de desempeño, con cada prueba documentada y la instalación lista para responder.',
+  includes: [
+    'Suministro de equipos cotizados.',
+    'Montaje e instalación del sistema.',
+    'Prueba hidráulica de desempeño.',
+    'Capacitación básica y documentación.',
+  ],
+  excludes: [
+    'Obras civiles, cárcamos o bases en concreto.',
+    'SISO, andamios o trabajos especiales.',
+    'Acometidas eléctricas o hidráulicas no cotizadas.',
+    'Certificación del cuerpo de bomberos.',
+  ],
+};
+
+/** Ajustes de Extinción cuando se trata de un mantenimiento. */
+const FIRE_SUPPRESSION_MAINTENANCE: UnitProposalContent = {
+  ...FIRE_SUPPRESSION,
+  needIntro:
+    'Un sistema de extinción solo protege si entrega el caudal y la presión de diseño cuando se necesita. Esta propuesta revisa, ajusta y prueba el sistema para que siga respondiendo con esa capacidad.',
+  opportunity:
+    'Realizar el mantenimiento del sistema de bombeo y la red contra incendio, probar su desempeño y entregar un informe con hallazgos y recomendaciones.',
+  needSubcaption: 'Mantenimiento con trazabilidad, no una visita de emergencia.',
+  integration: [
+    'Diagnóstico y revisión del sistema.',
+    'Mantenimiento de bombas y controladores.',
+    'Revisión de tubería, válvulas y soportes.',
+    'Ajustes y reposición de consumibles.',
+    'Prueba de desempeño.',
+    'Informe técnico y recomendaciones.',
+  ],
+  implementationTitle: 'De la visita\na la confianza',
+  stages: [
+    {
+      label: 'Etapa 01',
+      title: 'Programación',
+      text: 'Coordinación de acceso, alcance y fecha. Equipos nacionales: {national}. Importación: {import}.',
+    },
+    {
+      label: 'Etapa 02',
+      title: 'Mantenimiento',
+      text: 'Revisión de bombas, controladores, válvulas y red; ajustes y pruebas de arranque.',
+    },
+    {
+      label: 'Etapa 03',
+      title: 'Entrega',
+      text: 'Informe técnico, resultados de pruebas, recomendaciones y capacitación básica.',
+    },
+  ],
+  commitment:
+    'Ejecutar el mantenimiento con el sistema en operación, documentar cada prueba y dejar la instalación lista para responder.',
+  includes: [
+    'Mantenimiento del sistema de bombeo.',
+    'Revisión de red y válvulas.',
+    'Prueba de desempeño e informe técnico.',
+    'Repuestos y consumibles cotizados.',
+  ],
+};
+
 const GENERIC: UnitProposalContent = {
   ...CCTV,
   tagline: 'Proteger\nla operación.',
@@ -680,14 +886,38 @@ export function effectiveBusinessUnit(q: Quote): BusinessUnit | null {
   return q.businessUnit;
 }
 
+const MAINTENANCE_SERVICES = new Set(['preventive', 'corrective']);
+
+/**
+ * Dentro de Incendios, la solución elegida (detección o extinción) y el tipo de servicio
+ * (mantenimiento o proyecto) cambian el discurso de la oferta.
+ */
+function fireContent(q: Quote): UnitProposalContent {
+  const text = [q.client.project, ...q.items.map((i) => i.description)].join(' ').toLowerCase();
+  const suppression =
+    q.solution === 'fire_suppression' ||
+    (q.solution !== 'fire_detection' && /bomba|rociador|sprinkler|gabinete|hidrante|extinci|gpm/.test(text));
+  const maintenance = q.serviceType
+    ? MAINTENANCE_SERVICES.has(q.serviceType)
+    : /mantenimiento/.test(text);
+  if (suppression) return maintenance ? FIRE_SUPPRESSION_MAINTENANCE : FIRE_SUPPRESSION;
+  return maintenance ? FIRE : FIRE_DETECTION_PROJECT;
+}
+
 export function proposalContent(q: Quote): UnitProposalContent {
   const unit = effectiveBusinessUnit(q);
+  if (unit === 'fire') return fireContent(q);
   return unit ? (CONTENT[unit] ?? GENERIC) : GENERIC;
 }
 
 export function describeItem(item: QuoteItem): string {
   const d = item.description.toLowerCase();
   const rules: Array<[RegExp, string]> = [
+    [/bomba|pump|gpm/, 'Bombeo contra incendio'],
+    [/sensado/, 'Supervisión de presión'],
+    [/acople|codo|ranurad/, 'Red de distribución'],
+    [/prueba|pitom/, 'Pruebas de desempeño'],
+    [/rociador|sprinkler|gabinete|hidrante|siamesa/, 'Puntos de descarga'],
     [/panel|facp|central/, 'Central de control y supervisión'],
     [/detector|humo/, 'Detección temprana'],
     [/estaci[oó]n|manual|pulsador/, 'Activación manual y aviso'],

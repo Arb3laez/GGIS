@@ -84,26 +84,34 @@ export function parseTextLines(text: string): ImportedRow[] {
       price = vals[0] ?? 0;
     }
     if (price <= 0) continue;
-
-    // Tubería vendida por tramo: si la descripción trae la longitud, se pasa a precio por ML.
-    let unit = 'UN';
-    let note: string | undefined;
-    const isPipe = /tuber|tubo|ca[nñ]er/i.test(desc);
-    const len = desc.match(/(\d+[.,]?\d*)\s*(m|mt|mts|metros|ml)\b/i);
-    if (isPipe && len) {
-      const meters = parseNumber(len[1]);
-      if (meters > 0) {
-        note = `precio por tramo de ${meters} m → por ML`;
-        price = Math.round(price / meters);
-        qty = qty * meters;
-        unit = 'ML';
-      }
-    } else if (isPipe) {
-      unit = 'ML';
-    }
-    out.push({ description: desc, unit, quantity: qty, currency: guessCurrency(price, line), unitPrice: price, ...(note ? { note } : {}) });
+    out.push(pipeAwareRow(desc, qty, price, guessCurrency(price, line)));
   }
   return out;
+}
+
+/**
+ * Productos lineales (tubería, cable, coraza) se cotizan por ML. Si el proveedor los vende por
+ * tramo o rollo y la descripción trae la longitud ("305 metros de cable"), se pasa a precio por ML.
+ */
+export function pipeAwareRow(desc: string, qty: number, price: number, currency: Currency): ImportedRow {
+  let unit = 'UN';
+  let note: string | undefined;
+  const isPipe =
+    /tuber|tubo|ca[nñ]er|cable|coraza|fplr|utp/i.test(desc) &&
+    !/conector|adaptador|uni[oó]n|grapa|soporte|caja|curva|codo|terminal|tapa|abrazadera/i.test(desc);
+  const len = desc.match(/(\d+[.,]?\d*)\s*(m|mt|mts|metros|ml)\b/i);
+  if (isPipe && len) {
+    const meters = parseNumber(len[1]);
+    if (meters > 0) {
+      note = `precio por ${/cable|fplr|utp/i.test(desc) ? 'rollo' : 'tramo'} de ${meters} m → por ML`;
+      price = Math.round(price / meters);
+      qty = qty * meters;
+      unit = 'ML';
+    }
+  } else if (isPipe) {
+    unit = 'ML';
+  }
+  return { description: desc, unit, quantity: qty, currency, unitPrice: price, ...(note ? { note } : {}) };
 }
 
 function findColumn(headers: string[], candidates: string[]): number {

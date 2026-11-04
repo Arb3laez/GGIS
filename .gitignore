@@ -16,7 +16,7 @@ backend/data/
 *.sqlite-*
 *.db
 backups/
-legacy/
+/legacy/
 cotizaciones-ggis-*.json
 
 # Archivos internos de Claude Code

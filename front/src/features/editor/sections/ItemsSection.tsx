@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   blankItem,
   formatCop,
+  isPipeItem,
   newRowId,
   PIPE_LENGTHS,
+  pipePriceLength,
   pipeLengthLabel,
   pipePieces,
   pipePiecesExact,
@@ -22,10 +24,6 @@ import { useBreakdown, useDraft, useEdit } from '../store';
 import { ImportPanel } from './ImportPanel';
 
 const marginColor = (pct: number) => (pct >= 25 ? 'var(--ok)' : pct >= 12 ? 'var(--warn)' : 'var(--danger)');
-
-/** La longitud comercial solo aplica a tubería que se cotiza por metro lineal. */
-const isPipeItem = (it: QuoteItem) =>
-  it.unit.trim().toUpperCase() === 'ML' && /tuber|tubo|conduit/i.test(it.description);
 
 /** Columnas de sí/no que se pueden aplicar de una vez a todos los ítems visibles. */
 type BulkBoolField = 'applyImportCost' | 'supplierVatIncluded' | 'carriesFixedLabor';
@@ -107,8 +105,9 @@ export function ItemsSection() {
       </SectionTitle>
       <div className="sub">
         Precio en COP o USD (se convierte con la TRM). Cada material con precio se guarda en el catálogo: al
-        escribir su nombre se autocompletan precio, moneda, unidad y % de M.O. En tubería con unidad ML puedes
-        elegir la longitud comercial del tubo (6, 5,8, 3, 2 o 1 m) y verás cuántos tubos necesitas.
+        escribir su nombre se autocompletan precio, moneda, unidad y % de M.O. En ítems con unidad ML (tubería) puedes
+        elegir la longitud comercial del tubo (6, 5,8, 3, 2 o 1 m): digita el precio del tubo completo y se
+        divide entre su longitud para costear por ML; además verás cuántos tubos necesitas.
       </div>
 
       <ImportPanel />
@@ -246,6 +245,8 @@ export function ItemsSection() {
                         onChange={(e) =>
                           editItem(it.id, (x) => {
                             x.pipeLengthM = e.target.value ? Number(e.target.value) : null;
+                            // Al elegir el tubo, el precio digitado es del tubo completo.
+                            x.pipePricePerTube = x.pipeLengthM !== null;
                           })
                         }
                       >
@@ -287,6 +288,21 @@ export function ItemsSection() {
                       format={(n) => formatPrice(n, it.currency)}
                       onChange={(n) => editItem(it.id, (x) => void (x.unitPrice = n ?? 0))}
                     />
+                    {isPipeItem(it) && it.pipeLengthM ? (
+                      <div
+                        className="muted"
+                        style={{ fontSize: 12, marginTop: 2 }}
+                        title={
+                          pipePriceLength(it)
+                            ? `Precio del tubo de ${pipeLengthLabel(it.pipeLengthM)} ÷ ${pipeLengthLabel(it.pipeLengthM)}`
+                            : 'Ítem anterior con precio por ML: elige de nuevo el tubo para digitar el precio por tubo'
+                        }
+                      >
+                        {pipePriceLength(it)
+                          ? `por tubo · ${formatPrice(it.unitPrice / pipePriceLength(it)!, it.currency)}/ML`
+                          : 'precio por ML'}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="col-center">
                     <Checkbox

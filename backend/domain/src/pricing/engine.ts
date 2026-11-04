@@ -1,5 +1,6 @@
 import { ITEM_COMPLEXITY_WEIGHT, SUPPLIER_VAT_RATE } from '../constants';
 import type { Pricing, QuoteDraft, QuoteItem } from '../schemas';
+import { pipePriceLength } from '../pipes';
 import { costLinesSubtotal, staffSubtotal } from './labor';
 
 /**
@@ -73,9 +74,13 @@ export interface QuoteBreakdown {
 
 type RateContext = Pick<QuoteDraft, 'exchangeRate' | 'importCostPct'>;
 
-/** Precio unitario del ítem en COP, con nacionalización si aplica (sin IVA). */
+/**
+ * Precio unitario del ítem en COP, con nacionalización si aplica (sin IVA). En tubería con
+ * longitud de tubo elegida, el precio digitado es por tubo y aquí se lleva a precio por ML.
+ */
 export function itemBaseCop(item: QuoteItem, ctx: RateContext): number {
-  const base = item.currency === 'USD' ? item.unitPrice * ctx.exchangeRate : item.unitPrice;
+  const price = item.unitPrice / (pipePriceLength(item) ?? 1);
+  const base = item.currency === 'USD' ? price * ctx.exchangeRate : price;
   return item.applyImportCost ? base * (1 + ctx.importCostPct / 100) : base;
 }
 

@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { extractTextItems } from 'unpdf';
-import { parseSheetRows, parseTextLines, type ImportedRow } from '@ggis/domain';
+import { parsePdfTable, parseSheetRows, parseTextLines, type ImportedRow } from '@ggis/domain';
 
 /** Lee la primera hoja de un Excel/CSV y devuelve los ítems detectados. */
 export function readSpreadsheet(data: Buffer): ImportedRow[] {
@@ -13,11 +13,14 @@ export function readSpreadsheet(data: Buffer): ImportedRow[] {
 }
 
 /**
- * Método alterno (sin IA) para PDF con texto: reconstruye las líneas agrupando los fragmentos por
- * su posición vertical y luego aplica el lector de líneas del dominio.
+ * Método alterno (sin IA) para PDF con texto. Si el PDF tiene una tabla con encabezado
+ * (Descripción, Cantidad, Valor…), la lee por columnas; si no, reconstruye las líneas agrupando
+ * los fragmentos por su posición vertical y aplica el lector de líneas del dominio.
  */
 export async function readPdfText(data: Buffer): Promise<ImportedRow[]> {
   const { items } = await extractTextItems(new Uint8Array(data));
+  const table = parsePdfTable(items.map((page) => page.map((it) => ({ x: it.x, y: it.y, str: it.str }))));
+  if (table?.length) return table;
   let text = '';
   for (const page of items) {
     const lines = new Map<number, Array<{ x: number; s: string }>>();

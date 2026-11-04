@@ -44,6 +44,19 @@ export function offerImages(
   return generated ? [attachmentUrl(generated), ...library] : library;
 }
 
+/**
+ * Portada de la oferta: muestra el servicio que se ofrece. Primero la imagen de la solución
+ * de la investigación; si no hay, /library/cover-<unidad>.jpg y por último la portada base.
+ */
+export function coverImages(research: ClientResearch | null, unit: BusinessUnit | null): string[] {
+  const list: string[] = [];
+  const generated = research?.images.solution;
+  if (generated) list.push(attachmentUrl(generated));
+  if (unit) list.push(`/library/cover-${unit}.jpg`);
+  list.push('/offer/cover.jpg');
+  return list;
+}
+
 /** Crédito de la foto real (de la web) puesta en un espacio de la oferta; '' si no es foto real. */
 export function photoCredit(research: ClientResearch | null, slot: ResearchImageSlot): string {
   const id = research?.images[slot];

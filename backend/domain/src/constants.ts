@@ -116,11 +116,19 @@ export const FACILITY_KIND_LABELS: Record<FacilityKind, string> = {
 };
 
 /** Tipo de servicio de la cotización, independiente de la unidad de negocio. */
-export const SERVICE_TYPES = ['supply', 'supply_install', 'preventive', 'corrective', 'supply_only'] as const;
+export const SERVICE_TYPES = [
+  'supply',
+  'supply_install',
+  'install_only',
+  'preventive',
+  'corrective',
+  'supply_only',
+] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
   supply: 'Suministro',
   supply_install: 'Suministro + instalación',
+  install_only: 'Solo instalación',
   preventive: 'Mantenimiento preventivo',
   corrective: 'Mantenimiento correctivo',
   supply_only: 'Solo suministro',

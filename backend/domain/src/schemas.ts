@@ -62,9 +62,14 @@ export const quoteItemSchema = z.object({
   salePriceOverride: z.number().finite().positive().nullable(),
   /**
    * Longitud comercial del tubo en metros para ítems de tubería en ML (6, 5.8, 3, 2 o 1).
-   * Es solo una ayuda de compra: no cambia el costo, que sigue siendo por ML.
+   * Sirve para contar tubos; el costo sigue siendo por ML salvo que pipePricePerTube esté activo.
    */
   pipeLengthM: z.number().finite().positive().max(100).nullable().default(null),
+  /**
+   * El precio unitario digitado es del tubo completo: se divide entre pipeLengthM para costear por ML.
+   * Se activa al elegir la longitud; los ítems anteriores (false) siguen con precio por ML.
+   */
+  pipePricePerTube: z.boolean().default(false),
 });
 
 export const overtimeHoursSchema = z.object({

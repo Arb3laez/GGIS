@@ -6,13 +6,14 @@ import {
   formatLongDate,
   PAYMENT_MODE_LABELS,
   SERVICE_TYPE_LABELS,
+  SOLUTION_TEMPLATES,
   type CompanyProfile,
   type Quote,
   type QuoteItem,
 } from '@ggis/domain';
 import proposalCss from './proposal.css?raw';
 import { describeItem, effectiveBusinessUnit, fillTerms, proposalContent } from './proposal-content';
-import { attachmentUrl, LibraryImage, offerImages, photoCredit } from '../../shared/LibraryImage';
+import { attachmentUrl, coverImages, LibraryImage, offerImages, photoCredit } from '../../shared/LibraryImage';
 
 const ITEMS_PER_PAGE = 9;
 
@@ -142,7 +143,10 @@ export function ProposalDocument({ quote: q, company }: { quote: Quote; company:
   const solutionCredit = photoCredit(q.research, 'solution');
   const opportunity = q.research?.proposalText.trim() || content.opportunity;
   const serviceLabel = q.serviceType ? SERVICE_TYPE_LABELS[q.serviceType] : '';
-  const unitLine = [unitLabel, serviceLabel].filter(Boolean).join(' · ') || 'Solución integral';
+  // En Incendios, la solución (detección o extinción) dice más que la unidad sola.
+  const solutionLabel =
+    unit === 'fire' && q.solution?.startsWith('fire_') ? SOLUTION_TEMPLATES[q.solution].label : '';
+  const unitLine = [solutionLabel || unitLabel, serviceLabel].filter(Boolean).join(' · ') || 'Solución integral';
   const validUntil = formatLongDate(addDaysIso(q.issueDate, q.validDays));
   const itemPages = billable.length ? chunk(billable, ITEMS_PER_PAGE) : [[]];
   // Textos de "Condiciones de la oferta" del editor: van en su propia página antes del cierre.
@@ -210,7 +214,7 @@ export function ProposalDocument({ quote: q, company }: { quote: Quote; company:
 
       {/* 01 · PORTADA */}
       <section className="pp-page pp-first pp-cover">
-        <img className="pp-cover-img" src="/offer/cover.jpg" alt="Bodega industrial" />
+        <LibraryImage className="pp-cover-img" candidates={coverImages(q.research, unit)} alt="Servicio propuesto" />
         <div className="pp-cover-line" />
         <div className="pp-cover-vertical">Seguridad que responde</div>
         <div className="pp-cover-left">
@@ -390,9 +394,9 @@ export function ProposalDocument({ quote: q, company }: { quote: Quote; company:
               <PageHead left="Inversión" right="03 / Detalle económico" />
               {first ? (
                 <>
-                  <SectionHead number="03" title={'Una inversión clara,\nínea por línea'} />
+                  <SectionHead number="03" title={'Una inversión clara,\nlínea por línea'} />
                   <p className="pp-intro">
-                    La propuesta separa equipos, infraestructura y mantenimiento para que el alcance se pueda
+                    La propuesta separa equipos, infraestructura y servicios para que el alcance se pueda
                     revisar con transparencia.
                   </p>
                 </>

@@ -1,10 +1,33 @@
 /**
  * Tubería: longitudes comerciales de tubo y cálculo de cuántos tubos se necesitan.
- * La cotización sigue midiéndose y costeándose en ML; esto es solo una ayuda de compra.
+ * La cotización se mide en ML. Si el ítem marca "precio por tubo", el precio unitario digitado
+ * es el del tubo completo y el motor lo convierte a precio por ML.
  */
 
 export const PIPE_LENGTHS = [6, 5.8, 3, 2, 1] as const;
 export type PipeLength = (typeof PIPE_LENGTHS)[number];
+
+/**
+ * Ítem que se puede comprar por tubo: cualquier ítem en ML (la descripción no siempre dice
+ * "tubería": "EMT 3/4", "Sch 10 AC", "Suministro e instalación…").
+ */
+export function isPipeItem(item: { unit: string; description: string }): boolean {
+  return item.unit.trim().toUpperCase() === 'ML';
+}
+
+/**
+ * Longitud del tubo por la que se divide el precio unitario, o null si el precio ya es por ML
+ * (no se eligió longitud o el precio no está marcado como por tubo).
+ */
+export function pipePriceLength(item: {
+  unit: string;
+  description: string;
+  pipeLengthM?: number | null;
+  pipePricePerTube?: boolean;
+}): number | null {
+  const { pipeLengthM } = item;
+  return isPipeItem(item) && item.pipePricePerTube && pipeLengthM && pipeLengthM > 0 ? pipeLengthM : null;
+}
 
 /** Etiqueta en español con la misma precisión que usa el negocio: "6 m", "5,8 m", "3,0 m". */
 const PIPE_LENGTH_LABELS: Record<number, string> = {
