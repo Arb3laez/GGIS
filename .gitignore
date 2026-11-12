@@ -21,3 +21,6 @@ cotizaciones-ggis-*.json
 
 # Archivos internos de Claude Code
 .claude/scheduled_tasks.lock
+
+# Ofertas guardadas cuando no hay carpeta de Dropbox configurada
+/ofertas/

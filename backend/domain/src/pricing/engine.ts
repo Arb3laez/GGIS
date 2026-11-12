@@ -20,9 +20,14 @@ export interface ItemBreakdown {
   /** Costo unitario efectivo (incluye la M.O. fija repartida). */
   unitCost: number;
   totalCost: number;
+  /**
+   * Costo unitario completo: el efectivo más su parte de los otros costos, pólizas, impuestos,
+   * financiamiento, imprevistos y administración. Es contra el que se mide el margen real.
+   */
+  fullUnitCost: number;
   saleUnitPrice: number;
   saleTotal: number;
-  /** Margen del ítem sobre su precio de venta, en %. */
+  /** Margen real del ítem sobre su precio de venta (contra el costo completo), en %. */
   marginPct: number;
   /** Sale en la oferta al cliente (tiene descripción y cantidad). */
   isBillable: boolean;
@@ -165,7 +170,18 @@ export function computeQuote(draft: QuoteDraft): QuoteBreakdown {
   const otherCosts = costLinesSubtotal(draft.otherCosts);
   const assignableLabor = staff + laborActivities;
   const carriers = draft.items.filter(carriesLabor);
-  const laborPerCarrier = carriers.length > 0 ? assignableLabor / carriers.length : 0;
+  // La M.O. fija se reparte entre los ítems marcados en proporción a su costo propio (material +
+  // % M.O.): un accesorio de $5.000 no carga lo mismo que 30 m de tubería. Si ninguno tiene
+  // costo propio, por partes iguales.
+  const ownCost = (item: QuoteItem) =>
+    (itemUnitMaterialCost(item, ctx) + itemUnitLaborCost(item, ctx)) * item.quantity;
+  const carriersOwnCost = carriers.reduce((s, i) => s + ownCost(i), 0);
+  const fixedLaborFor = (item: QuoteItem) => {
+    if (!carriesLabor(item)) return 0;
+    return carriersOwnCost > 0
+      ? (assignableLabor * ownCost(item)) / carriersOwnCost
+      : assignableLabor / carriers.length;
+  };
 
   // 1) Costos por ítem: precio unitario + % de M.O. (y la M.O. fija repartida si se marcó).
   let materials = 0;
@@ -173,7 +189,7 @@ export function computeQuote(draft: QuoteDraft): QuoteBreakdown {
   const partial = draft.items.map((item) => {
     const unitMaterialCost = itemUnitMaterialCost(item, ctx);
     const unitLaborCost = itemUnitLaborCost(item, ctx);
-    const assignedFixedLabor = carriesLabor(item) ? laborPerCarrier : 0;
+    const assignedFixedLabor = fixedLaborFor(item);
     const totalCost = (unitMaterialCost + unitLaborCost) * item.quantity + assignedFixedLabor;
     materials += unitMaterialCost * item.quantity;
     itemLabor += unitLaborCost * item.quantity;
@@ -190,18 +206,30 @@ export function computeQuote(draft: QuoteDraft): QuoteBreakdown {
 
   // 3) Reparto del precio SOLO entre los ítems que salen en la oferta (con descripción y cantidad).
   // Los que tienen precio fijado lo conservan; el resto se reparte el remanente según su costo
-  // ponderado por complejidad. Los ítems que no salen en la oferta no se llevan parte del precio.
+  // completo y su margen. Los ítems que no salen en la oferta no se llevan parte del precio.
   const hasOverride = (i: QuoteItem) => (i.salePriceOverride ?? 0) > 0;
   const billable = partial.filter((p) => isBillable(p.item));
+  // Los otros costos y los recargos (pólizas, impuestos, administración…) no son de ningún ítem:
+  // se reparten entre los facturables en proporción a su costo. Así cada ítem tiene su costo
+  // completo y el margen que se muestra es el real.
+  const billableCost = billable.reduce((s, p) => s + p.totalCost, 0);
+  const loadFactor = billableCost > 0 ? totalCost / billableCost : 1;
   const overrideSum = billable
     .filter((p) => hasOverride(p.item))
     .reduce((s, p) => s + Math.round(p.item.salePriceOverride ?? 0) * p.item.quantity, 0);
   const toDistribute = billable.filter((p) => !hasOverride(p.item));
+  // La complejidad ajusta el MARGEN de cada ítem (Baja 0,8×, Alta 1,25× el margen objetivo),
+  // no su costo: así ningún ítem queda vendido por debajo de su costo. Luego se escala para que
+  // la suma dé el subtotal objetivo.
   // Si los ítems a repartir no tienen costo propio (p. ej. todo el costo es personal), se reparte
   // en proporción a la cantidad para que el precio quede en las líneas de la oferta.
   const byCost = toDistribute.some((p) => p.totalCost > 0);
-  const weightOf = (p: (typeof partial)[number]) =>
-    byCost ? p.totalCost * ITEM_COMPLEXITY_WEIGHT[p.item.complexity] : p.item.quantity;
+  const margin = marginFraction(draft.pricing);
+  const weightOf = (p: (typeof partial)[number]) => {
+    if (!byCost) return p.item.quantity;
+    const itemMargin = Math.min(margin * ITEM_COMPLEXITY_WEIGHT[p.item.complexity], 0.95);
+    return (p.totalCost * loadFactor) / (1 - itemMargin);
+  };
   const weightedBase = toDistribute.reduce((s, p) => s + weightOf(p), 0);
   const remainder = targetSubtotal - overrideSum;
 
@@ -218,7 +246,8 @@ export function computeQuote(draft: QuoteDraft): QuoteBreakdown {
     // Con cantidades decimales (p. ej. metros) el total de la línea se redondea al peso.
     const saleTotal = billed ? Math.round(saleUnitPrice * item.quantity) : 0;
     const unitCost = item.quantity > 0 ? p.totalCost / item.quantity : p.unitMaterialCost + p.unitLaborCost;
-    const marginPct = saleUnitPrice > 0 ? ((saleUnitPrice - unitCost) / saleUnitPrice) * 100 : 0;
+    const fullUnitCost = billed ? unitCost * loadFactor : unitCost;
+    const marginPct = saleUnitPrice > 0 ? ((saleUnitPrice - fullUnitCost) / saleUnitPrice) * 100 : 0;
     return {
       id: item.id,
       unitMaterialCost: p.unitMaterialCost,
@@ -226,6 +255,7 @@ export function computeQuote(draft: QuoteDraft): QuoteBreakdown {
       assignedFixedLabor: p.assignedFixedLabor,
       unitCost,
       totalCost: p.totalCost,
+      fullUnitCost,
       saleUnitPrice,
       saleTotal,
       marginPct,

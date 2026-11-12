@@ -23,7 +23,9 @@ import { Checkbox, formatPesos, formatPrice, NumberField, NumberInput } from '..
 import { useBreakdown, useDraft, useEdit } from '../store';
 import { ImportPanel } from './ImportPanel';
 
-const marginColor = (pct: number) => (pct >= 25 ? 'var(--ok)' : pct >= 12 ? 'var(--warn)' : 'var(--danger)');
+/** Margen real del ítem frente al margen objetivo: verde si está cerca, rojo si vende a pérdida. */
+const marginColor = (pct: number, target: number) =>
+  pct >= target * 0.75 ? 'var(--ok)' : pct > 0 ? 'var(--warn)' : 'var(--danger)';
 
 /** Columnas de sí/no que se pueden aplicar de una vez a todos los ítems visibles. */
 type BulkBoolField = 'applyImportCost' | 'supplierVatIncluded' | 'carriesFixedLabor';
@@ -105,9 +107,9 @@ export function ItemsSection() {
       </SectionTitle>
       <div className="sub">
         Precio en COP o USD (se convierte con la TRM). Cada material con precio se guarda en el catálogo: al
-        escribir su nombre se autocompletan precio, moneda, unidad y % de M.O. En ítems con unidad ML (tubería) puedes
-        elegir la longitud comercial del tubo (6, 5,8, 3, 2 o 1 m): digita el precio del tubo completo y se
-        divide entre su longitud para costear por ML; además verás cuántos tubos necesitas.
+        escribir su nombre se autocompletan precio, moneda, unidad y % de M.O. En ítems con unidad ML
+        (tubería) puedes elegir la longitud comercial del tubo (6, 5,8, 3, 2 o 1 m): digita el precio del tubo
+        completo y se divide entre su longitud para costear por ML; además verás cuántos tubos necesitas.
       </div>
 
       <ImportPanel />
@@ -361,7 +363,12 @@ export function ItemsSection() {
                   </td>
                   <td
                     className="col-center"
-                    style={{ fontWeight: 700, color: marginColor(b?.marginPct ?? 0) }}
+                    style={{ fontWeight: 700, color: marginColor(b?.marginPct ?? 0, d.pricing.marginPct) }}
+                    title={
+                      b
+                        ? `Margen real: costo completo ${formatCop(b.fullUnitCost)} por unidad (incluye su parte de otros costos, pólizas, impuestos y administración)`
+                        : undefined
+                    }
                   >
                     {(b?.marginPct ?? 0).toFixed(0)}%
                   </td>

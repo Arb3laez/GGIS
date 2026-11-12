@@ -11,7 +11,15 @@ import {
   type Quote,
 } from '@ggis/domain';
 import { downloadFrom, saveBlob } from '../../api/http';
-import { keys, quotesApi, useCompanyProfile, useQuote } from '../../api/queries';
+import {
+  keys,
+  offersApi,
+  quotesApi,
+  useCompanyProfile,
+  useOfferCapabilities,
+  useQuote,
+  type SavedOffer,
+} from '../../api/queries';
 import { useConfirm } from '../../shared/confirm';
 import { quoteToDraft } from '../editor/store';
 import {
@@ -29,6 +37,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  Send,
   X,
 } from 'lucide-react';
 import { errorMessage, useToast } from '../../shared/feedback';
@@ -100,6 +109,7 @@ function emailDraft(q: Quote, company: CompanyProfile) {
     .join('\n');
   return {
     to: q.client.email,
+    cc: '',
     subject: `Propuesta comercial ${q.number} — ${q.client.project} — ${company.tradeName}`,
     body,
   };
@@ -113,8 +123,12 @@ export function OfferPage() {
   const docRef = useRef<HTMLDivElement>(null);
   const [email, setEmail] = useState<ReturnType<typeof emailDraft> | null>(null);
   const [dropboxPath, setDropboxPath] = useState<string | null>(null);
+  const [savedOffer, setSavedOffer] = useState<SavedOffer | null>(null);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const caps = useOfferCapabilities().data;
   const downloadsRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -255,12 +269,12 @@ export function OfferPage() {
   }
 
   /**
-   * Descarga la oferta como archivo PDF: cada página A4 se convierte en imagen (con la fuente
-   * incrustada) y se arma el PDF en el navegador, sin pasar por el diálogo de impresión.
+   * Arma la oferta en PDF: cada página A4 se convierte en imagen (con la fuente incrustada) y se
+   * arma el PDF en el navegador, sin pasar por el diálogo de impresión.
    */
-  async function downloadPdf() {
+  async function buildPdf(): Promise<Blob> {
     const pages = [...(docRef.current?.querySelectorAll<HTMLElement>('.pp-page') ?? [])];
-    if (!pages.length) return;
+    if (!pages.length) throw new Error('La oferta no tiene páginas para el PDF.');
     setPdfBusy(true);
     try {
       const [{ toJpeg, getFontEmbedCSS }, { jsPDF }] = await Promise.all([
@@ -282,9 +296,55 @@ export function OfferPage() {
         if (i > 0) pdf.addPage();
         pdf.addImage(image, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
       }
-      pdf.save(`${baseName}.pdf`);
+      return pdf.output('blob');
     } finally {
       setPdfBusy(false);
+    }
+  }
+
+  async function downloadPdf() {
+    saveBlob(await buildPdf(), `${baseName}.pdf`);
+  }
+
+  const pdfFile = async () => new File([await buildPdf()], `${baseName}.pdf`, { type: 'application/pdf' });
+
+  /** Guarda el PDF y el análisis de costos en la carpeta de Dropbox (lo hace el servidor). */
+  async function saveToDropbox() {
+    if (!quote) return;
+    setSaving(true);
+    try {
+      const saved = await offersApi.save(quote.id, await pdfFile());
+      setSavedOffer(saved);
+      notify('✓ Oferta guardada en Dropbox');
+    } catch (err) {
+      notify(errorMessage(err), true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Envía la oferta en PDF al cliente desde el correo de la empresa. */
+  async function sendEmail() {
+    if (!quote || !email || !caps) return;
+    const ok = await confirm({
+      title: '¿Enviar la oferta al cliente?',
+      message: `Se enviará desde ${caps.from} a ${email.to}${email.cc ? ` (copia: ${email.cc})` : ''}, con el PDF de la oferta adjunto. El análisis de costos no se envía.`,
+      confirmLabel: 'Enviar',
+      cancelLabel: 'Cancelar',
+    });
+    if (!ok) return;
+    setSending(true);
+    try {
+      const res = await offersApi.email(quote.id, await pdfFile(), email);
+      if (res.saved) setSavedOffer(res.saved);
+      setEmail(null);
+      void qc.invalidateQueries({ queryKey: keys.quote(quote.id) });
+      void qc.invalidateQueries({ queryKey: keys.quotes, refetchType: 'inactive' });
+      notify(`✓ Oferta enviada a ${res.to.join(', ')}${res.saved ? ' y guardada en Dropbox' : ''}`);
+    } catch (err) {
+      notify(`No se envió: ${errorMessage(err)}`, true);
+    } finally {
+      setSending(false);
     }
   }
 
@@ -365,9 +425,20 @@ export function OfferPage() {
             <button type="button" onClick={() => setEmail(emailDraft(quote, company))}>
               <Mail size={16} /> Preparar correo
             </button>
-            <button type="button" onClick={() => void dropboxPackage()}>
-              <FolderSync size={16} /> Paquete Dropbox
-            </button>
+            {caps?.folder ? (
+              <button
+                type="button"
+                disabled={saving || pdfBusy}
+                title="Guarda el PDF y el análisis de costos en la carpeta de la oferta en Dropbox"
+                onClick={() => void saveToDropbox()}
+              >
+                <FolderSync size={16} /> {saving ? 'Guardando…' : 'Guardar en Dropbox'}
+              </button>
+            ) : (
+              <button type="button" onClick={() => void dropboxPackage()}>
+                <FolderSync size={16} /> Paquete Dropbox
+              </button>
+            )}
             <div className="menu-wrap" ref={downloadsRef}>
               <button
                 type="button"
@@ -494,13 +565,60 @@ export function OfferPage() {
         </div>
       ) : null}
 
+      {savedOffer ? (
+        <div className="alert info no-print">
+          ✓ Guardado en Dropbox, en la carpeta de ofertas:{' '}
+          <code
+            style={{
+              background: 'var(--panel-2)',
+              color: 'var(--text)',
+              padding: '2px 8px',
+              borderRadius: 6,
+            }}
+          >
+            {savedOffer.folder}
+          </code>
+          <div className="hint">{savedOffer.files.map((f) => f.split(/[\\/]/).pop()).join(' · ')}</div>
+        </div>
+      ) : null}
+
       {email ? (
         <div className="card no-print email-card">
-          <div className="sub">
-            Para: <b>{email.to || '(sin correo — complétalo en los datos del cliente)'}</b>
-            <br />
-            Asunto: <b>{email.subject}</b>
+          {caps?.email ? (
+            <div className="sub">
+              De: <b>{caps.from}</b>
+            </div>
+          ) : null}
+          <div className="filters" style={{ marginBottom: 8 }}>
+            <label style={{ flex: 1, minWidth: 220 }}>
+              <span className="hint">Para (separa varios con coma)</span>
+              <input
+                className="input"
+                type="text"
+                value={email.to}
+                placeholder="correo@cliente.com"
+                onChange={(e) => setEmail({ ...email, to: e.target.value })}
+              />
+            </label>
+            <label style={{ flex: 1, minWidth: 220 }}>
+              <span className="hint">Copia (opcional)</span>
+              <input
+                className="input"
+                type="text"
+                value={email.cc}
+                onChange={(e) => setEmail({ ...email, cc: e.target.value })}
+              />
+            </label>
           </div>
+          <label style={{ display: 'block', marginBottom: 8 }}>
+            <span className="hint">Asunto</span>
+            <input
+              className="input"
+              type="text"
+              value={email.subject}
+              onChange={(e) => setEmail({ ...email, subject: e.target.value })}
+            />
+          </label>
           <textarea
             className="input"
             rows={14}
@@ -508,9 +626,20 @@ export function OfferPage() {
             onChange={(e) => setEmail({ ...email, body: e.target.value })}
           />
           <div className="filters" style={{ marginTop: 8 }}>
+            {caps?.email ? (
+              <button
+                type="button"
+                className="small primary"
+                disabled={sending || pdfBusy || !email.to.trim()}
+                onClick={() => void sendEmail()}
+              >
+                <Send size={14} />{' '}
+                {sending ? (pdfBusy ? 'Generando PDF…' : 'Enviando…') : 'Enviar con el PDF'}
+              </button>
+            ) : null}
             <a
-              className="btn small primary"
-              href={`mailto:${encodeURIComponent(email.to)}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`}
+              className={caps?.email ? 'btn small' : 'btn small primary'}
+              href={`mailto:${encodeURIComponent(email.to)}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}${email.cc ? `&cc=${encodeURIComponent(email.cc)}` : ''}`}
             >
               Abrir en mi correo
             </a>
@@ -523,7 +652,11 @@ export function OfferPage() {
             >
               Copiar texto
             </button>
-            <span className="hint">Recuerda adjuntar el PDF de la oferta.</span>
+            <span className="hint">
+              {caps?.email
+                ? 'El PDF se adjunta solo; el análisis de costos nunca se envía.'
+                : 'Recuerda adjuntar el PDF de la oferta.'}
+            </span>
           </div>
         </div>
       ) : null}

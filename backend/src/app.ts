@@ -24,6 +24,9 @@ import { createClientResearcher, type ClientResearcher } from './modules/researc
 import { researchRouter } from './modules/research/research.routes';
 import { WebFetcher } from './modules/research/web-photos';
 import { importsRouter } from './modules/imports/imports.routes';
+import { createMailer, type Mailer } from './modules/offers/mailer';
+import { OfferFolder } from './modules/offers/offer-folder';
+import { offersRouter } from './modules/offers/offers.routes';
 import { ImportsService } from './modules/imports/imports.service';
 import { quotesRouter } from './modules/quotes/quotes.routes';
 import { QuotesService } from './modules/quotes/quotes.service';
@@ -39,6 +42,7 @@ export interface AppDeps {
   aiExtractor?: AiExtractor;
   researcher?: ClientResearcher;
   webFetcher?: WebFetcher;
+  mailer?: Mailer;
 }
 
 /** Composición del monolito: crea los servicios de cada módulo y monta sus rutas. */
@@ -50,6 +54,7 @@ export function createApp({
   aiExtractor,
   researcher,
   webFetcher,
+  mailer,
 }: AppDeps): Express {
   const catalog = new CatalogService(db);
   const quotes = new QuotesService(db, catalog);
@@ -65,6 +70,11 @@ export function createApp({
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: config.maxUploadBytes, files: 1 },
+  });
+  // El PDF de la oferta lleva las páginas como imágenes: puede pasar del límite general.
+  const offerUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 40 * 1024 * 1024, files: 1 },
   });
   const backupUpload = multer({
     storage: multer.memoryStorage(),
@@ -113,6 +123,16 @@ export function createApp({
     res.json({ status: 'ok' });
   });
   api.use('/quotes/:quoteId/attachments', quoteAttachmentsRouter(attachments, upload));
+  api.use(
+    '/offers',
+    offersRouter({
+      quotes,
+      settings,
+      mailer: mailer ?? createMailer(config.mail, log),
+      folder: new OfferFolder(config.offersDir),
+      upload: offerUpload,
+    }),
+  );
   api.use('/quotes', quotesRouter(quotes, settings));
   api.use('/attachments', attachmentsRouter(attachments));
   api.use('/catalog', catalogRouter(catalog));

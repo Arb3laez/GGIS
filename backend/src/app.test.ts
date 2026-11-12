@@ -12,6 +12,7 @@ import { createLogger } from './lib/logger';
 import type { AiExtractor } from './modules/imports/ai-extractor';
 import { ResearchError, type ClientResearcher } from './modules/research/client-researcher';
 import { WebFetcher } from './modules/research/web-photos';
+import { MailError, type Mailer, type OfferEmail } from './modules/offers/mailer';
 
 let tmp: string;
 let db: Database;
@@ -83,9 +84,27 @@ function sampleDraft(): QuoteDraft {
 
 const PDF_BYTES = Buffer.from('%PDF-1.4\n%fake\n');
 
+/** Correos que "envió" el servidor de correo simulado. */
+let sentMail: OfferEmail[];
+const fakeMailer: Mailer = {
+  enabled: true,
+  from: 'cotizaciones@example.com',
+  send: async (email) => {
+    if (email.to.includes('rebota@example.com')) throw new MailError('Rechazado por el servidor.');
+    sentMail.push(email);
+    return { messageId: '<prueba@example.com>' };
+  },
+};
+
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ggis-test-'));
-  const config = loadConfig({ NODE_ENV: 'test', DATA_DIR: tmp, LOG_LEVEL: 'silent' });
+  sentMail = [];
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    DATA_DIR: tmp,
+    LOG_LEVEL: 'silent',
+    OFFERS_DIR: path.join(tmp, 'ofertas'),
+  });
   db = openDatabase(':memory:');
   app = createApp({
     config,
@@ -95,6 +114,7 @@ beforeEach(() => {
     aiExtractor: fakeAi,
     researcher: fakeResearcher,
     webFetcher: fakeWeb,
+    mailer: fakeMailer,
   });
 });
 
@@ -463,5 +483,69 @@ describe('otros módulos', () => {
 
   it('404 en rutas desconocidas de la API', async () => {
     await request(app).get('/api/no-existe').expect(404);
+  });
+});
+
+describe('envío y guardado de la oferta', () => {
+  it('informa qué está configurado', async () => {
+    const res = await request(app).get('/api/offers/capabilities').expect(200);
+    expect(res.body).toEqual({ email: true, from: 'cotizaciones@example.com', folder: true });
+  });
+
+  it('guarda el PDF y el análisis de costos en la carpeta de la unidad y el cliente', async () => {
+    const q = await createQuote();
+    const res = await request(app)
+      .post(`/api/offers/${q.id}/save`)
+      .attach('file', PDF_BYTES, 'oferta.pdf')
+      .expect(200);
+    expect(res.body.folder).toBe(path.join('CCTV', `${q.number} - Cliente de prueba`));
+    const dir = path.join(tmp, 'ofertas', res.body.folder);
+    expect(fs.readdirSync(dir).sort()).toEqual([
+      `Propuesta ${q.number} - Cliente de prueba - análisis de costos.xlsx`,
+      `Propuesta ${q.number} - Cliente de prueba.pdf`,
+    ]);
+    expect(fs.readFileSync(path.join(dir, `Propuesta ${q.number} - Cliente de prueba.pdf`))).toEqual(PDF_BYTES);
+  });
+
+  it('rechaza un archivo que no es PDF', async () => {
+    const q = await createQuote();
+    await request(app)
+      .post(`/api/offers/${q.id}/save`)
+      .attach('file', Buffer.from('hola'), 'oferta.pdf')
+      .expect(400);
+  });
+
+  it('envía el PDF (sin el análisis), marca la cotización como enviada y la guarda', async () => {
+    const q = await createQuote();
+    const res = await request(app)
+      .post(`/api/offers/${q.id}/email`)
+      .field('to', 'cliente@example.com, compras@example.com')
+      .field('cc', '')
+      .field('subject', 'Propuesta')
+      .field('body', 'Adjunto la propuesta.')
+      .attach('file', PDF_BYTES, 'oferta.pdf')
+      .expect(200);
+    expect(res.body.to).toEqual(['cliente@example.com', 'compras@example.com']);
+    expect(sentMail).toHaveLength(1);
+    expect(sentMail[0]!.attachments.map((a) => a.contentType)).toEqual(['application/pdf']);
+    expect(res.body.saved.files).toHaveLength(2);
+    const after = (await request(app).get(`/api/quotes/${q.id}`).expect(200)).body as Quote;
+    expect(after.followUp.sendStatus).toBe('sent');
+  });
+
+  it('valida los correos y avisa si el servidor rechaza el envío', async () => {
+    const q = await createQuote();
+    const send = (to: string) =>
+      request(app)
+        .post(`/api/offers/${q.id}/email`)
+        .field('to', to)
+        .field('subject', 'Propuesta')
+        .field('body', 'Adjunto la propuesta.')
+        .attach('file', PDF_BYTES, 'oferta.pdf');
+    await send('no-es-correo').expect(422);
+    const res = await send('rebota@example.com').expect(502);
+    expect(res.body.error.message).toBe('Rechazado por el servidor.');
+    const after = (await request(app).get(`/api/quotes/${q.id}`).expect(200)).body as Quote;
+    expect(after.followUp.sendStatus).not.toBe('sent');
   });
 });

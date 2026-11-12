@@ -127,9 +127,11 @@ describe('computeQuote — paridad con la v68', () => {
     expect(mine.totals.staff).toBeCloseTo(legacy.totals.staff, 4);
     expect(mine.totals.directCost).toBeCloseTo(legacy.totals.costoDirecto, 4);
     expect(mine.totals.totalCost).toBeCloseTo(legacy.totals.costoTotal, 4);
-    mine.items.forEach((it, i) => {
-      expect(it.totalCost).toBeCloseTo(legacy.items[i].totalCost, 4);
-    });
+    // La M.O. fija ya no se reparte por partes iguales como en la v68 (cambio intencional: va en
+    // proporción al costo de cada ítem), pero la suma de los costos por ítem es la misma.
+    const sumMine = mine.items.reduce((s, it) => s + it.totalCost, 0);
+    const sumLegacy = legacy.items.reduce((s: number, it: { totalCost: number }) => s + it.totalCost, 0);
+    expect(sumMine).toBeCloseTo(sumLegacy, 2);
 
     // Facturación (cambio intencional frente a la v68): unitarios enteros y líneas que cuadran.
     const billable = draft.items.map((it, i) => ({ it, b: mine.items[i]! })).filter((x) => x.b.isBillable);
@@ -374,5 +376,77 @@ describe('nómina', () => {
     expect(siso).toMatchObject({ monthlySalary: 1_750_905, transportAllowance: false });
     const lider = STAFF_ROLE_PRESETS.find((p) => p.role === 'Técnico líder');
     expect(lider?.monthlySalary).toBe(2_100_000);
+  });
+});
+
+describe('reparto del precio por ítem', () => {
+  /** Tubería cara y muchos accesorios baratos, con M.O. fija y otros costos (como la OT-0075). */
+  function obra(complexity: { pipe: 'low' | 'medium' | 'high'; fitting: 'low' | 'medium' | 'high' }) {
+    const d = createEmptyDraft(new Date('2026-11-01'));
+    d.staff = [];
+    d.laborActivities = [{ id: 'mo', concept: 'Cuadrilla', quantity: 1, unitPrice: 2_600_000 }];
+    d.otherCosts = [{ id: 'oc', concept: 'Transporte', quantity: 1, unitPrice: 3_200_000 }];
+    d.pricing.marginPct = 14;
+    d.items = [
+      {
+        ...blankItem('Tubería Sch 10', 'ML'),
+        quantity: 29,
+        unitPrice: 31_500,
+        laborPct: 4,
+        complexity: complexity.pipe,
+      },
+      {
+        ...blankItem('Accesorios ranurados', 'UND'),
+        quantity: 4,
+        unitPrice: 13_400,
+        laborPct: 4,
+        complexity: complexity.fitting,
+      },
+      {
+        ...blankItem('Soporte colgante', 'UND'),
+        quantity: 12,
+        unitPrice: 4_700,
+        laborPct: 4,
+        complexity: complexity.fitting,
+      },
+    ].map((it) => ({ ...it, carriesFixedLabor: true }));
+    return d;
+  }
+
+  it('la M.O. fija se reparte en proporción al costo de cada ítem, no por partes iguales', () => {
+    const d = obra({ pipe: 'medium', fitting: 'medium' });
+    const b = computeQuote(d);
+    const own = d.items.map(
+      (it, i) => (b.items[i]!.unitMaterialCost + b.items[i]!.unitLaborCost) * it.quantity,
+    );
+    const ownSum = own.reduce((s, x) => s + x, 0);
+    b.items.forEach((it, i) => expect(it.assignedFixedLabor).toBeCloseTo((2_600_000 * own[i]!) / ownSum, 6));
+    expect(b.items.reduce((s, it) => s + it.assignedFixedLabor, 0)).toBeCloseTo(2_600_000, 6);
+  });
+
+  it('con la misma complejidad, todos los ítems quedan con el margen objetivo y precio parejo', () => {
+    const b = computeQuote(obra({ pipe: 'medium', fitting: 'medium' }));
+    for (const it of b.items) expect(it.marginPct).toBeCloseTo(14, 0);
+    const ratios = b.items.map((it) => it.saleUnitPrice / it.unitMaterialCost);
+    expect(Math.max(...ratios) / Math.min(...ratios)).toBeLessThan(1.01);
+  });
+
+  it('la complejidad mueve el margen, y ningún ítem queda por debajo de su costo completo', () => {
+    const b = computeQuote(obra({ pipe: 'high', fitting: 'low' }));
+    const [pipe, fitting, support] = b.items;
+    expect(pipe!.marginPct).toBeGreaterThan(14);
+    expect(fitting!.marginPct).toBeLessThan(14);
+    for (const it of b.items) {
+      expect(it.marginPct).toBeGreaterThan(0);
+      expect(it.saleUnitPrice).toBeGreaterThan(it.fullUnitCost);
+    }
+    expect(fitting!.marginPct).toBeCloseTo(support!.marginPct, 0);
+  });
+
+  it('el costo completo de los ítems suma el costo total de la cotización', () => {
+    const d = obra({ pipe: 'high', fitting: 'low' });
+    const b = computeQuote(d);
+    const full = b.items.reduce((s, it, i) => s + it.fullUnitCost * d.items[i]!.quantity, 0);
+    expect(full).toBeCloseTo(b.totals.totalCost, 4);
   });
 });

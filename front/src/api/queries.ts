@@ -32,6 +32,7 @@ export const keys = {
   catalog: ['catalog'] as const,
   company: ['settings', 'company'] as const,
   capabilities: ['imports', 'capabilities'] as const,
+  offerCapabilities: ['offers', 'capabilities'] as const,
 };
 
 // ---------- Cotizaciones ----------
@@ -158,6 +159,29 @@ export const importsApi = {
   document: (file: File, quoteId: string | null) =>
     http.upload<ImportPreview>('/api/imports/document', file, quoteId ? { quoteId } : {}),
   text: (text: string) => http.post<ImportPreview>('/api/imports/text', { text }),
+};
+
+// ---------- Envío y guardado de la oferta ----------
+export interface SavedOffer {
+  folder: string;
+  files: string[];
+}
+
+export function useOfferCapabilities() {
+  return useQuery({
+    queryKey: keys.offerCapabilities,
+    queryFn: () => http.get<{ email: boolean; from: string; folder: boolean }>('/api/offers/capabilities'),
+  });
+}
+
+export const offersApi = {
+  save: (quoteId: string, pdf: File) => http.upload<SavedOffer>(`/api/offers/${quoteId}/save`, pdf),
+  email: (quoteId: string, pdf: File, mail: { to: string; cc: string; subject: string; body: string }) =>
+    http.upload<{ messageId: string; to: string[]; saved: SavedOffer | null }>(
+      `/api/offers/${quoteId}/email`,
+      pdf,
+      mail,
+    ),
 };
 
 // ---------- TRM ----------

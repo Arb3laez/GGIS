@@ -323,7 +323,7 @@ export const SURCHARGES = {
 /** IVA que el proveedor puede traer incluido en el precio de compra. */
 export const SUPPLIER_VAT_RATE = 0.19;
 
-/** Peso relativo con el que cada ítem absorbe margen según su complejidad. */
+/** Multiplicador del margen objetivo de cada ítem según su complejidad (Baja 0,8× · Alta 1,25×). */
 export const ITEM_COMPLEXITY_WEIGHT: Record<Complexity, number> = { low: 0.8, medium: 1, high: 1.25 };
 
 /** Categorías por defecto de la bitácora de costos reales (mismas del Resumen). */
