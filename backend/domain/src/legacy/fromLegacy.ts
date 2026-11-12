@@ -164,6 +164,7 @@ function convertQuote(number: string, q: Raw, warnings: string[]): LegacyImporte
       salePriceOverride: override > 0 ? override : null,
       pipeLengthM: null,
       pipePricePerTube: false,
+      notes: '',
     };
   });
 
@@ -238,6 +239,8 @@ function convertQuote(number: string, q: Raw, warnings: string[]): LegacyImporte
     warranty: str(q.txtGarantia, 5_000) || t.warranty,
     exclusions: str(q.txtExclusiones, 5_000) || t.exclusions,
     generalConditions: str(q.txtGenerales, 5_000) || t.generalConditions,
+    paymentPlan: [],
+    paymentNote: '',
   };
 
   const cats = (Array.isArray(q.bitacoraCategorias) ? q.bitacoraCategorias : [])
