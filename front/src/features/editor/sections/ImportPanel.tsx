@@ -1,49 +1,50 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  blankItem,
-  matchImportedRows,
-  supplierPriceFor,
-  type ImportedRow,
-  type QuoteItem,
-} from '@ggis/domain';
+import { blankItem, type ImportedRow, type PriceMatchResult } from '@ggis/domain';
 import { importsApi, keys, useImportCapabilities } from '../../../api/queries';
 import { errorMessage, useToast } from '../../../shared/feedback';
 import { formatPrice, NumberInput } from '../../../shared/inputs';
 import { useDraft, useEdit, useEditor } from '../store';
+import { PriceMatchReview, type PriceUpdate } from './PriceMatchReview';
 
-/** matchId: ítem de la cotización que esta fila actualiza (null = se agrega como nuevo). */
-type PreviewRow = ImportedRow & { selected: boolean; matchId: string | null };
+type PreviewRow = ImportedRow & { selected: boolean };
 
 /**
  * Importar ítems desde Excel/CSV, PDF/imagen (con IA en el servidor) o filas pegadas.
  * Siempre muestra una previsualización editable antes de agregarlos. Si la cotización ya tiene
- * ítems (p. ej. la lista de cantidades del cliente), cada fila del proveedor se relaciona con el
- * ítem que se le parece: ese ítem toma el precio y conserva su cantidad; lo demás se agrega.
+ * ítems (p. ej. la lista del cliente), los precios del proveedor se pueden ASOCIAR a esos ítems
+ * en vez de agregarlos como nuevos, para no duplicar.
  */
 export function ImportPanel() {
   const edit = useEdit();
-  const draftItems = useDraft().items;
   const quoteId = useEditor((s) => s.quoteId);
   const notify = useToast();
   const qc = useQueryClient();
   const caps = useImportCapabilities();
   const sheetInput = useRef<HTMLInputElement>(null);
   const docInput = useRef<HTMLInputElement>(null);
+  const allInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [preview, setPreview] = useState<PreviewRow[]>([]);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
-  const [replaceDescription, setReplaceDescription] = useState(false);
+  const [docName, setDocName] = useState('');
+  const [match, setMatch] = useState<{ result: PriceMatchResult; rows: ImportedRow[] } | null>(null);
+  /** Aviso persistente: ítems sin coincidencia en los PDF después de aplicar precios. */
+  const [unpriced, setUnpriced] = useState<{ docs: string; items: string[] } | null>(null);
+  const draft = useDraft();
+  const existing = draft.items.filter((i) => i.description.trim());
+  const canMatch = existing.length > 0 && preview.some((r) => r.selected && r.unitPrice > 0);
 
-  async function run(task: () => Promise<{ rows: ImportedRow[]; message: string }>) {
+  async function run(task: () => Promise<{ rows: ImportedRow[]; message: string }>, name = '') {
     setBusy(true);
+    setMatch(null);
+    setDocName(name);
     setStatus('Leyendo…');
     try {
       const res = await task();
-      const matches = matchImportedRows(useEditor.getState().draft.items, res.rows);
-      setPreview(res.rows.map((r, i) => ({ ...r, selected: true, matchId: matches[i] ?? null })));
+      setPreview(res.rows.map((r) => ({ ...r, selected: true })));
       setStatus(res.message);
     } catch (err) {
       setStatus('');
@@ -53,44 +54,181 @@ export function ImportPanel() {
     }
   }
 
-  function confirmImport() {
-    const rows = preview.filter((r) => r.selected && r.description.trim());
-    let updated = 0;
-    edit((x) => {
-      const added: QuoteItem[] = [];
-      for (const r of rows) {
-        const target = r.matchId ? x.items.find((it) => it.id === r.matchId) : undefined;
-        if (target) {
-          // Mismo producto: toma el precio del proveedor y conserva la cantidad de la cotización.
-          const p = supplierPriceFor(target, r);
-          target.unitPrice = p.unitPrice;
-          target.currency = p.currency;
-          target.unit = p.unit;
-          if (replaceDescription) target.description = r.description;
-          updated++;
-        } else {
-          added.push({
-            ...blankItem(r.description, r.unit || 'UN'),
-            quantity: r.quantity,
-            currency: r.currency,
-            unitPrice: r.unitPrice,
-          });
+  /**
+   * Carga varios archivos a la vez: la lista del cliente (Excel sin precios) crea los ítems si la
+   * cotización está vacía, y las cotizaciones de proveedor (PDF, Excel con precios, imágenes) se
+   * relacionan todas juntas con esos ítems para revisar y aplicar los precios de una vez.
+   */
+  async function loadAll(files: File[]) {
+    setBusy(true);
+    setMatch(null);
+    setPreview([]);
+    setUnpriced(null);
+    const summary: string[] = [];
+    try {
+      const clientLists: Array<{ name: string; rows: ImportedRow[] }> = [];
+      const supplierRows: ImportedRow[] = [];
+      const supplierNames: string[] = [];
+      for (const [i, f] of files.entries()) {
+        setStatus(`Leyendo ${i + 1} de ${files.length}: ${f.name}…`);
+        const isSheet = /\.(xlsx|xls|csv)$/i.test(f.name);
+        try {
+          const res = isSheet ? await importsApi.spreadsheet(f) : await importsApi.document(f, quoteId);
+          if (!isSheet && res.attachment && quoteId)
+            void qc.invalidateQueries({ queryKey: keys.attachments(quoteId) });
+          const priced = res.rows.filter((r) => r.unitPrice > 0).length;
+          if (!res.rows.length) {
+            summary.push(`${f.name}: sin ítems`);
+          } else if (isSheet && priced < res.rows.length * 0.4) {
+            clientLists.push({ name: f.name, rows: res.rows });
+            summary.push(`${f.name}: lista del cliente (${res.rows.length} ítems)`);
+          } else {
+            supplierRows.push(
+              ...res.rows.filter((r) => r.unitPrice > 0).map((r) => ({ ...r, source: f.name })),
+            );
+            supplierNames.push(f.name);
+            const ok = /cuadra con el subtotal/.test(res.message) ? ' ✓ cuadra con el subtotal' : '';
+            summary.push(`${f.name}: ${priced} líneas con precio${ok}`);
+          }
+        } catch (err) {
+          summary.push(`${f.name}: ${errorMessage(err)}`);
         }
       }
-      const onlyBlank = x.items.length === 1 && !x.items[0]!.description.trim();
-      x.items = onlyBlank ? added : [...x.items, ...added];
-    });
-    setPreview([]);
-    setStatus(
-      updated
-        ? `Se actualizó el precio de ${updated} ítems y se agregaron ${rows.length - updated} nuevos.`
-        : `Se importaron ${rows.length} ítems.`,
-    );
+
+      // Ítems a los que se les pone precio: los de la cotización o los de la lista del cliente.
+      let targets = existing.map((i) => ({
+        id: i.id,
+        description: i.description,
+        unit: i.unit,
+        quantity: i.quantity,
+        group: i.group ?? null,
+        clientRef: i.clientRef ?? null,
+      }));
+      const list = clientLists[0];
+      if (list && targets.length) {
+        summary.push(
+          `La cotización ya tiene ${targets.length} ítems: no se volvió a cargar ${list.name} (para no duplicar)`,
+        );
+      } else if (list) {
+        summary.push(`Se crearon ${list.rows.length} ítems desde ${list.name}`);
+        const created = list.rows.map((r) => ({
+          ...blankItem(r.description, r.unit || 'UN'),
+          quantity: r.quantity,
+          currency: r.currency,
+          unitPrice: r.unitPrice,
+          ...(r.clientRef ? { clientRef: r.clientRef } : {}),
+          ...(r.group ? { group: r.group } : {}),
+        }));
+        edit((x) => {
+          const onlyBlank = x.items.length === 1 && !x.items[0]!.description.trim();
+          x.items = onlyBlank ? created : [...x.items, ...created];
+        });
+        targets = created.map((i) => ({
+          id: i.id,
+          description: i.description,
+          unit: i.unit,
+          quantity: i.quantity,
+          group: i.group ?? null,
+          clientRef: i.clientRef ?? null,
+        }));
+      }
+
+      if (supplierRows.length && targets.length) {
+        setStatus('Relacionando las cotizaciones con los ítems…');
+        const result = await importsApi.match(targets, supplierRows);
+        setDocName(supplierNames.join(' + '));
+        setMatch({ result, rows: supplierRows });
+      } else if (supplierRows.length) {
+        // Cotización vacía: no hay a qué ponerle precio. Se muestran las líneas, pero solo se
+        // agregan como ítems si el usuario lo confirma.
+        setDocName(supplierNames.join(' + '));
+        setPreview(supplierRows.map((r) => ({ ...r, selected: true })));
+        summary.push(
+          'La cotización no tiene ítems: carga primero la lista del cliente (Excel) para ponerle precios a esos ítems',
+        );
+      }
+      setStatus(summary.join(' · '));
+    } catch (err) {
+      setStatus(summary.join(' · '));
+      notify(errorMessage(err), true);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const matchedIds = new Set(preview.map((r) => r.matchId).filter(Boolean));
-  const shortDesc = (it: QuoteItem) =>
-    it.description.length > 60 ? `${it.description.slice(0, 60)}…` : it.description;
+  function confirmImport() {
+    const rows = preview.filter((r) => r.selected && r.description.trim());
+    edit((x) => {
+      const items = rows.map((r) => ({
+        ...blankItem(r.description, r.unit || 'UN'),
+        quantity: r.quantity,
+        currency: r.currency,
+        unitPrice: r.unitPrice,
+        ...(r.clientRef ? { clientRef: r.clientRef } : {}),
+        ...(r.group ? { group: r.group } : {}),
+      }));
+      const onlyBlank = x.items.length === 1 && !x.items[0]!.description.trim();
+      x.items = onlyBlank ? items : [...x.items, ...items];
+    });
+    setPreview([]);
+    setStatus(`Se importaron ${rows.length} ítems.`);
+  }
+
+  /** Relaciona las filas leídas con los ítems que ya tiene la cotización (sin crear ítems). */
+  async function associate() {
+    const rows = preview.filter((r) => r.selected && r.description.trim()).map(({ selected: _s, ...r }) => r);
+    setBusy(true);
+    setStatus('Relacionando con los ítems de la cotización…');
+    try {
+      const targets = existing.map((i) => ({
+        id: i.id,
+        description: i.description,
+        unit: i.unit,
+        quantity: i.quantity,
+        group: i.group ?? null,
+        clientRef: i.clientRef ?? null,
+      }));
+      const result = await importsApi.match(targets, rows);
+      setMatch({ result, rows });
+      setPreview([]);
+      setStatus('');
+    } catch (err) {
+      setStatus('');
+      notify(errorMessage(err), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applyPrices(updates: PriceUpdate[]) {
+    edit((x) => {
+      for (const u of updates) {
+        const it = x.items.find((i) => i.id === u.itemId);
+        if (!it) continue;
+        it.unitPrice = u.unitPrice;
+        it.currency = u.currency;
+        it.priceSources = u.sources;
+      }
+    });
+    setMatch(null);
+    // Ítems que siguen sin precio después de todos los documentos cargados hasta ahora.
+    const updated = new Set(updates.map((u) => u.itemId));
+    const left = existing
+      .filter((i) => !updated.has(i.id) && !(i.unitPrice > 0))
+      .map(
+        (i) =>
+          `${i.clientRef ? `Ítem ${i.clientRef}` : 'Ítem'} · ${i.description}${i.group ? ` (${i.group})` : ''}`,
+      );
+    setUnpriced({ docs: docName, items: left });
+    const msg = `Se actualizó el precio de ${updates.length} ítems${docName ? ` con ${docName}` : ''}. No se agregaron ítems nuevos.`;
+    setStatus(msg);
+    notify(
+      left.length
+        ? `${msg} Ojo: ${left.length} ${left.length === 1 ? 'ítem no tiene' : 'ítems no tienen'} coincidencia en los PDF: ${left.slice(0, 3).join('; ')}${left.length > 3 ? '…' : ''}`
+        : `${msg} Todos los ítems quedaron con precio.`,
+      left.length > 0,
+    );
+  }
 
   const setRow = (i: number, patch: Partial<PreviewRow>) =>
     setPreview((p) => p.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -98,21 +236,48 @@ export function ImportPanel() {
   return (
     <div style={{ marginBottom: 14 }}>
       <div className="filters">
-        <button type="button" className="small" disabled={busy} onClick={() => sheetInput.current?.click()}>
-          Cargar Excel / CSV
+        <button
+          type="button"
+          className="small primary"
+          disabled={busy}
+          onClick={() => allInput.current?.click()}
+          title="Elige juntos la lista del cliente (Excel) y las cotizaciones de los proveedores (PDF o Excel): se crean los ítems y se les ponen los precios"
+        >
+          Cargar todos los archivos
+        </button>
+        <input
+          ref={allInput}
+          type="file"
+          hidden
+          multiple
+          accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.webp"
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = '';
+            if (files.length) void loadAll(files);
+          }}
+        />
+        <button
+          type="button"
+          className="small"
+          disabled={busy}
+          onClick={() => sheetInput.current?.click()}
+          title="La lista del cliente crea los ítems; un Excel de proveedor (con precios) solo pone precios"
+        >
+          Lista del cliente (Excel / CSV)
         </button>
         <button
           type="button"
           className="small"
           disabled={busy}
           onClick={() => docInput.current?.click()}
-          title={
+          title={`Pone los precios en los ítems que ya tiene la cotización (no crea ítems nuevos). ${
             caps.data?.ai
-              ? 'Se lee con IA en el servidor'
-              : 'La IA no está configurada: se lee el texto del PDF'
-          }
+              ? 'Si la tabla del PDF no cuadra con su subtotal, se lee con IA.'
+              : 'Se lee la tabla del PDF; la IA no está configurada.'
+          }`}
         >
-          Adjuntar PDF o imagen{caps.data?.ai ? ' (IA)' : ''}
+          Cotizaciones de proveedor (PDF)
         </button>
         <button type="button" className="small" disabled={busy} onClick={() => setPasteOpen((o) => !o)}>
           Pegar filas copiadas
@@ -124,35 +289,63 @@ export function ImportPanel() {
           ref={sheetInput}
           type="file"
           hidden
+          multiple
           accept=".xlsx,.xls,.csv"
           onChange={(e) => {
-            const f = e.target.files?.[0];
+            const files = [...(e.target.files ?? [])];
             e.target.value = '';
-            if (f) void run(() => importsApi.spreadsheet(f));
+            if (files.length) void loadAll(files);
           }}
         />
         <input
           ref={docInput}
           type="file"
           hidden
+          multiple
           accept=".pdf,.png,.jpg,.jpeg,.webp"
           onChange={(e) => {
-            const f = e.target.files?.[0];
+            const files = [...(e.target.files ?? [])];
             e.target.value = '';
-            if (!f) return;
+            if (!files.length) return;
             if (!quoteId)
               notify(
-                'Guarda la cotización para que el documento quede adjunto. Por ahora solo se leerán los ítems.',
+                'Guarda la cotización para que los PDF queden adjuntos. Por ahora solo se leen los precios.',
               );
-            void run(async () => {
-              const res = await importsApi.document(f, quoteId);
-              if (res.attachment && quoteId)
-                void qc.invalidateQueries({ queryKey: keys.attachments(quoteId) });
-              return res;
-            });
+            void loadAll(files);
           }}
         />
       </div>
+
+      {unpriced?.items.length ? (
+        <div className="match-section match-unpriced" role="alert">
+          <div className="filters" style={{ justifyContent: 'space-between' }}>
+            <b>
+              {unpriced.items.length === 1
+                ? 'Este ítem no encontró ninguna coincidencia'
+                : `Estos ${unpriced.items.length} ítems no encontraron ninguna coincidencia`}{' '}
+              en los PDF agregados{unpriced.docs ? ` (${unpriced.docs})` : ''} y{' '}
+              {unpriced.items.length === 1 ? 'quedó' : 'quedaron'} sin precio:
+            </b>
+            <button
+              type="button"
+              className="match-remove"
+              aria-label="Cerrar aviso"
+              title="Cerrar aviso"
+              onClick={() => setUnpriced(null)}
+            >
+              ×
+            </button>
+          </div>
+          <ul className="match-missing">
+            {unpriced.items.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <div className="hint">
+            Agrega la cotización del proveedor que los incluya o ponles el precio a mano en la tabla de ítems.
+          </div>
+        </div>
+      ) : null}
 
       {pasteOpen ? (
         <div style={{ marginBottom: 12 }}>
@@ -195,28 +388,25 @@ export function ImportPanel() {
               Ítems detectados — revisa y corrige antes de importar
             </b>
             <span style={{ display: 'flex', gap: 6 }}>
-              <button type="button" className="small primary" onClick={confirmImport}>
-                Importar seleccionados
+              {canMatch ? (
+                <button
+                  type="button"
+                  className="small primary"
+                  disabled={busy}
+                  title="Pone los precios en los ítems que ya tiene la cotización, sin duplicarlos"
+                  onClick={() => void associate()}
+                >
+                  Asociar precios a ítems existentes
+                </button>
+              ) : null}
+              <button type="button" className={canMatch ? 'small' : 'small primary'} onClick={confirmImport}>
+                {canMatch ? 'Agregar como ítems nuevos' : 'Importar seleccionados'}
               </button>
               <button type="button" className="small" onClick={() => setPreview([])}>
                 Cancelar
               </button>
             </span>
           </div>
-          {matchedIds.size > 0 ? (
-            <div className="hint" style={{ margin: '4px 0 8px' }}>
-              {matchedIds.size} filas se relacionaron con ítems que ya tiene la cotización: esos ítems toman
-              el precio del proveedor y conservan su cantidad. Las filas «Nuevo ítem» se agregan.{' '}
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <input
-                  type="checkbox"
-                  checked={replaceDescription}
-                  onChange={(e) => setReplaceDescription(e.target.checked)}
-                />
-                Usar también la descripción del proveedor
-              </label>
-            </div>
-          ) : null}
           <div className="scroll">
             <table>
               <thead>
@@ -227,101 +417,82 @@ export function ImportPanel() {
                   <th className="col-sm">Cant.</th>
                   <th className="col-sm">Moneda</th>
                   <th className="col-md">Precio unit.</th>
-                  {draftItems.some((it) => it.description.trim()) ? <th>Relacionar con</th> : null}
                 </tr>
               </thead>
               <tbody>
-                {preview.map((r, i) => {
-                  const target = r.matchId ? draftItems.find((it) => it.id === r.matchId) : undefined;
-                  const converted = target ? supplierPriceFor(target, r) : null;
-                  return (
-                    <tr key={i}>
-                      <td className="col-center">
-                        <input
-                          type="checkbox"
-                          checked={r.selected}
-                          aria-label="Importar fila"
-                          onChange={(e) => setRow(i, { selected: e.target.checked })}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="cell"
-                          value={r.description}
-                          onChange={(e) => setRow(i, { description: e.target.value })}
-                        />
-                        {r.note ? <div className="hint">↳ {r.note}</div> : null}
-                      </td>
-                      <td>
-                        <input
-                          className="cell"
-                          value={r.unit}
-                          onChange={(e) => setRow(i, { unit: e.target.value })}
-                        />
-                      </td>
-                      <td>
-                        <NumberInput value={r.quantity} onChange={(n) => setRow(i, { quantity: n ?? 0 })} />
-                        {target ? (
-                          <div className="hint" title="La cantidad del ítem de la cotización no cambia">
-                            queda {target.quantity} {converted?.unit || target.unit}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td>
-                        <select
-                          className="cell"
-                          value={r.currency}
-                          onChange={(e) => setRow(i, { currency: e.target.value as 'COP' | 'USD' })}
-                        >
-                          <option value="COP">COP</option>
-                          <option value="USD">USD</option>
-                        </select>
-                      </td>
-                      <td>
-                        <NumberInput
-                          key={r.currency /* se vuelve a formatear al cambiar la moneda */}
-                          value={r.unitPrice}
-                          ariaLabel="Precio unitario"
-                          format={(n) => formatPrice(n, r.currency)}
-                          onChange={(n) => setRow(i, { unitPrice: n ?? 0 })}
-                        />
-                        {converted?.note ? (
-                          <div className="hint">
-                            ↳ {formatPrice(converted.unitPrice, converted.currency)}/ML
-                          </div>
-                        ) : null}
-                      </td>
-                      {draftItems.some((it) => it.description.trim()) ? (
-                        <td>
-                          <select
-                            className="cell"
-                            style={{ minWidth: 200 }}
-                            aria-label="Ítem de la cotización que actualiza"
-                            value={r.matchId ?? ''}
-                            onChange={(e) => setRow(i, { matchId: e.target.value || null })}
-                          >
-                            <option value="">➕ Nuevo ítem</option>
-                            {draftItems
-                              .filter((it) => it.description.trim())
-                              .map((it) => (
-                                <option
-                                  key={it.id}
-                                  value={it.id}
-                                  disabled={it.id !== r.matchId && matchedIds.has(it.id)}
-                                >
-                                  ↻ {shortDesc(it)}
-                                </option>
-                              ))}
-                          </select>
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
+                {preview.map((r, i) => (
+                  <tr key={i}>
+                    <td className="col-center">
+                      <input
+                        type="checkbox"
+                        checked={r.selected}
+                        aria-label="Importar fila"
+                        onChange={(e) => setRow(i, { selected: e.target.checked })}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="cell"
+                        value={r.description}
+                        onChange={(e) => setRow(i, { description: e.target.value })}
+                      />
+                      {r.note ? <div className="hint">↳ {r.note}</div> : null}
+                    </td>
+                    <td>
+                      <input
+                        className="cell"
+                        value={r.unit}
+                        onChange={(e) => setRow(i, { unit: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <NumberInput value={r.quantity} onChange={(n) => setRow(i, { quantity: n ?? 0 })} />
+                    </td>
+                    <td>
+                      <select
+                        className="cell"
+                        value={r.currency}
+                        onChange={(e) => setRow(i, { currency: e.target.value as 'COP' | 'USD' })}
+                      >
+                        <option value="COP">COP</option>
+                        <option value="USD">USD</option>
+                      </select>
+                    </td>
+                    <td>
+                      <NumberInput
+                        key={r.currency /* se vuelve a formatear al cambiar la moneda */}
+                        value={r.unitPrice}
+                        ariaLabel="Precio unitario"
+                        format={(n) => formatPrice(n, r.currency)}
+                        onChange={(n) => setRow(i, { unitPrice: n ?? 0 })}
+                      />
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         </div>
+      ) : null}
+      {match ? (
+        <PriceMatchReview
+          items={existing.map((i) => ({
+            id: i.id,
+            description: i.description,
+            unit: i.unit,
+            quantity: i.quantity,
+            group: i.group ?? null,
+            clientRef: i.clientRef ?? null,
+            unitPrice: i.unitPrice,
+            currency: i.currency,
+          }))}
+          rows={match.rows}
+          initial={match.result}
+          document={docName || 'cotización de proveedor'}
+          exchangeRate={draft.exchangeRate}
+          onApply={applyPrices}
+          onCancel={() => setMatch(null)}
+        />
       ) : null}
     </div>
   );
