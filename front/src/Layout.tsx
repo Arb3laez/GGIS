@@ -1,20 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, FilePlus2, FileText, LayoutGrid, Search, Settings, X } from 'lucide-react';
-import { useCompanyProfile, useDashboard } from './api/queries';
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? 'G') + (parts[1]?.[0] ?? 'G')).toUpperCase();
-}
+import { FilePlus2, FileText, LayoutGrid, Search, Settings, X } from 'lucide-react';
+import { useMe } from './api/auth';
+import { useDashboard } from './api/queries';
+import { UserMenu } from './features/auth/UserMenu';
+import { NotificationsBell } from './features/notifications/NotificationsBell';
 
 export function Layout() {
   const navigate = useNavigate();
-  const { data: company } = useCompanyProfile();
+  const { data: me } = useMe();
   const { data: dashboard } = useDashboard();
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState('');
-  const pending = dashboard?.followUps.length ?? 0;
   const totalQuotes = dashboard?.totalQuotes ?? 0;
   const { pathname, hash } = useLocation();
 
@@ -56,9 +53,11 @@ export function Layout() {
             <NavLink to="/quotes/new">
               <FilePlus2 size={16} /> <span className="label">Nueva cotización</span>
             </NavLink>
-            <NavLink to="/settings">
-              <Settings size={16} /> <span className="label">Configuración</span>
-            </NavLink>
+            {me?.role === 'admin' ? (
+              <NavLink to="/settings">
+                <Settings size={16} /> <span className="label">Configuración</span>
+              </NavLink>
+            ) : null}
           </nav>
           <div className="top-actions">
             {searching ? (
@@ -97,36 +96,8 @@ export function Layout() {
                 <Search size={17} />
               </button>
             )}
-            <Link
-              to="/#seguimientos"
-              className="btn icon-btn"
-              aria-label={`${pending} seguimientos pendientes`}
-              title="Seguimientos pendientes"
-              style={{ position: 'relative' }}
-            >
-              <Bell size={17} />
-              {pending ? (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: 8,
-                    right: 9,
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: 'var(--accent)',
-                  }}
-                />
-              ) : null}
-            </Link>
-            <Link
-              to="/settings"
-              className="avatar"
-              title={company?.signatoryName || 'Configurar perfil'}
-              style={{ textDecoration: 'none' }}
-            >
-              {initials(company?.signatoryName || company?.tradeName || 'G G')}
-            </Link>
+            <NotificationsBell />
+            <UserMenu />
           </div>
         </header>
         <main>

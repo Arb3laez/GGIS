@@ -59,6 +59,7 @@ const fakeResearcher: ClientResearcher = {
       imagePrompts: { need: 'Retail store interior', solution: 'Anti-theft gates at a store entrance' },
       images: { need: null, solution: null },
       photos: [],
+      uploads: [],
       mapImage: null,
     };
   },
@@ -115,6 +116,8 @@ beforeEach(() => {
     researcher: fakeResearcher,
     webFetcher: fakeWeb,
     mailer: fakeMailer,
+    // Estas pruebas cubren los módulos; el acceso con sesión se prueba en auth.test.ts.
+    requireLogin: false,
   });
 });
 
@@ -475,20 +478,82 @@ describe('respaldo', () => {
     expect(list.body.map((q: Quote) => q.number)).toEqual(['OT-0001']);
   });
 
-  it('exporta y reimporta el formato nuevo', async () => {
+  it('reimportar el mismo respaldo no crea copias', async () => {
     await createQuote();
     const exp = await request(app).get('/api/backup/export').expect(200);
     const res = await request(app)
       .post('/api/backup/import')
       .attach('file', Buffer.from(exp.text), 'respaldo.json')
       .expect(200);
-    expect(res.body.imported).toBe(1);
+    expect(res.body).toMatchObject({ imported: 0, updated: 0, unchanged: 1 });
     const list = await request(app).get('/api/quotes').expect(200);
-    expect(list.body.map((q: Quote) => q.number).sort()).toEqual(['OT-0001', 'OT-0002']);
+    expect(list.body.map((q: Quote) => q.number)).toEqual(['OT-0001']);
+  });
+
+  it('fusiona: agrega lo que falta, actualiza lo que cambió y respeta la TRM del respaldo', async () => {
+    const a = await createQuote();
+    const exp = JSON.parse((await request(app).get('/api/backup/export').expect(200)).text);
+    // En el respaldo: OT-0001 se editó después (otra TRM y su fecha) y hay una cotización nueva.
+    const edited = {
+      ...exp.quotes[0],
+      exchangeRate: 3592.03,
+      exchangeRateOn: '2026-11-20',
+      exchangeRateSource: 'trm-oficial',
+      client: { ...exp.quotes[0].client, project: 'Proyecto actualizado' },
+      updatedAt: '2999-01-01T00:00:00.000Z',
+    };
+    const extra = {
+      ...exp.quotes[0],
+      id: 'id-que-no-existe',
+      number: 'OT-0050',
+      exchangeRate: 3200,
+      exchangeRateOn: null,
+    };
+    const backup = { ...exp, quotes: [edited, extra] };
+    const res = await request(app)
+      .post('/api/backup/import')
+      .attach('file', Buffer.from(JSON.stringify(backup)), 'respaldo.json')
+      .expect(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 1, unchanged: 0, skipped: 0 });
+
+    const list = await request(app).get('/api/quotes').expect(200);
+    expect(list.body.map((q: Quote) => q.number).sort()).toEqual(['OT-0001', 'OT-0050']);
+    const updated = (await request(app).get(`/api/quotes/${a.id}`).expect(200)).body as Quote;
+    expect(updated).toMatchObject({
+      exchangeRate: 3592.03,
+      exchangeRateOn: '2026-11-20',
+      exchangeRateSource: 'trm-oficial',
+    });
+    expect(updated.client.project).toBe('Proyecto actualizado');
+    const added = list.body.find((q: Quote) => q.number === 'OT-0050');
+    const full = (await request(app).get(`/api/quotes/${added.id}`).expect(200)).body as Quote;
+    expect(full).toMatchObject({ exchangeRate: 3200, exchangeRateOn: null });
+  });
+
+  it('si la cotización del cotizador es más reciente, no la pisa', async () => {
+    await createQuote();
+    const exp = JSON.parse((await request(app).get('/api/backup/export').expect(200)).text);
+    const old = {
+      ...exp.quotes[0],
+      client: { ...exp.quotes[0].client, project: 'Versión vieja' },
+      updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+    const res = await request(app)
+      .post('/api/backup/import')
+      .attach('file', Buffer.from(JSON.stringify({ ...exp, quotes: [old] })), 'respaldo.json')
+      .expect(200);
+    expect(res.body).toMatchObject({ imported: 0, updated: 0, skipped: 1 });
+    expect(res.body.warnings[0]).toMatch(/más reciente/);
   });
 });
 
 describe('otros módulos', () => {
+  it('TRM oficial de una fecha (la de la oferta)', async () => {
+    const res = await request(app).get('/api/exchange-rate?date=2026-10-08').expect(200);
+    expect(res.body).toMatchObject({ rate: 4012.55, source: 'trm-oficial', validOn: '2026-10-08' });
+    await request(app).get("/api/exchange-rate?date=2026-10-08' OR 1=1").expect(400);
+  });
+
   it('TRM oficial', async () => {
     const res = await request(app).get('/api/exchange-rate').expect(200);
     expect(res.body).toMatchObject({ rate: 4012.55, source: 'trm-oficial', validOn: '2026-10-08' });
@@ -534,7 +599,9 @@ describe('envío y guardado de la oferta', () => {
       `Propuesta ${q.number} - Cliente de prueba - análisis de costos.xlsx`,
       `Propuesta ${q.number} - Cliente de prueba.pdf`,
     ]);
-    expect(fs.readFileSync(path.join(dir, `Propuesta ${q.number} - Cliente de prueba.pdf`))).toEqual(PDF_BYTES);
+    expect(fs.readFileSync(path.join(dir, `Propuesta ${q.number} - Cliente de prueba.pdf`))).toEqual(
+      PDF_BYTES,
+    );
   });
 
   it('rechaza un archivo que no es PDF', async () => {

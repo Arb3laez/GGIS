@@ -15,8 +15,9 @@ import {
 } from '@ggis/domain';
 import { Combine, HardHat } from 'lucide-react';
 import { useToast } from '../../../shared/feedback';
-import { Checkbox, formatPesos, NumberInput } from '../../../shared/inputs';
+import { CellSelect, Checkbox, formatPesos, NumberInput } from '../../../shared/inputs';
 import { SectionTitle } from '../../../shared/SectionTitle';
+import { Autocomplete } from '../../../shared/gyg/gyg';
 import { useBreakdown, useDraft, useEdit } from '../store';
 
 type OvertimeConcept = {
@@ -151,13 +152,13 @@ export function StaffSection() {
         (Salario × factor prestacional + auxilio de transporte) ÷ 30 × días trabajados. Salario mínimo 2026
         $1.750.905 y auxilio $249.095. Marca "Extra/noche" para calcular horas extra y recargos (jornada 42
         h/semana, nocturna desde las 7:00 p.m., dominical 90%). Es una estimación para presupuestar: para
-        nómina real valida con tu contador. Usa <b>Personal</b> para indicar cuántas personas tienen ese
-        cargo y salario; no repitas filas.
+        nómina real valida con tu contador. Usa <b>Personal</b> para indicar cuántas personas tienen ese cargo
+        y salario; no repitas filas.
       </div>
       {duplicateRows > 0 ? (
         <div className="alert info" style={{ marginTop: 8 }}>
-          Hay {duplicateRows} fila(s) de personal repetidas. Usa <b>Consolidar cargos</b> para dejar un
-          cargo por perfil con la cantidad de personas.
+          Hay {duplicateRows} fila(s) de personal repetidas. Usa <b>Consolidar cargos</b> para dejar un cargo
+          por perfil con la cantidad de personas.
         </div>
       ) : null}
       <div className="table-scroll">
@@ -188,11 +189,6 @@ export function StaffSection() {
           </tbody>
         </table>
       </div>
-      <datalist id="staff-roles">
-        {STAFF_ROLE_PRESETS.map((p) => (
-          <option key={p.role} value={p.role} />
-        ))}
-      </datalist>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
         <button
           type="button"
@@ -211,6 +207,12 @@ export function StaffSection() {
     </section>
   );
 }
+
+/** Cargos típicos para sugerir al escribir, con su salario mensual de referencia. */
+const ROLE_SUGGESTIONS = STAFF_ROLE_PRESETS.map((p) => ({
+  value: p.role,
+  meta: `${formatCop(p.monthlySalary)} / mes`,
+}));
 
 function StaffRows({
   member: m,
@@ -233,13 +235,12 @@ function StaffRows({
     <>
       <tr>
         <td>
-          <input
+          <Autocomplete
             className="cell"
             value={m.role}
-            aria-label="Cargo"
-            list="staff-roles"
-            onChange={(e) => {
-              const value = e.target.value;
+            ariaLabel="Cargo"
+            suggestions={ROLE_SUGGESTIONS}
+            onChange={(value) => {
               const preset = STAFF_ROLE_PRESETS.find(
                 (p) => p.role.toLowerCase() === value.trim().toLowerCase(),
               );
@@ -326,24 +327,18 @@ function StaffRows({
               <div className="filters" style={{ marginBottom: 0, alignItems: 'end' }}>
                 <label className="field" style={{ flex: '1 1 340px', minWidth: 280 }}>
                   <span>Clasificación y concepto</span>
-                  <select
-                    className="cell"
+                  <CellSelect<keyof OvertimeHours>
                     value={concept}
-                    onChange={(e) => setConcept(e.target.value as keyof OvertimeHours)}
-                  >
-                    {OVERTIME_CONCEPTS.map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {c.group} · {c.label}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Clasificación y concepto"
+                    options={OVERTIME_CONCEPTS.map(
+                      (c) => [c.key, `${c.group} · ${c.label}`] as [keyof OvertimeHours, string],
+                    )}
+                    onChange={setConcept}
+                  />
                 </label>
                 <label className="field" style={{ width: 110 }}>
                   <span>Horas</span>
-                  <NumberInput
-                    value={hoursToLoad}
-                    onChange={(n) => setHoursToLoad(Math.max(0, n ?? 0))}
-                  />
+                  <NumberInput value={hoursToLoad} onChange={(n) => setHoursToLoad(Math.max(0, n ?? 0))} />
                 </label>
                 <button
                   type="button"
@@ -366,12 +361,11 @@ function StaffRows({
                 {info.kind === 'extra'
                   ? 'Hora extra completa'
                   : 'Solo recargo; la hora base ya está en el salario'}
-                : <b>{formatCop(valuePerHour)}</b> por persona · {info.group}. Ya cargadas:{' '}
-                {loadedHours} h.
+                : <b>{formatCop(valuePerHour)}</b> por persona · {info.group}. Ya cargadas: {loadedHours} h.
               </div>
               <div className="hint">
-                Día de semana: lunes a sábado. Domingo o festivo: +90% (y +35% si es nocturna). El sábado
-                no lleva el 90% salvo que sea festivo.
+                Día de semana: lunes a sábado. Domingo o festivo: +90% (y +35% si es nocturna). El sábado no
+                lleva el 90% salvo que sea festivo.
               </div>
             </div>
             {OVERTIME_FIELDS.map((g) => (

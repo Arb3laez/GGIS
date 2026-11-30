@@ -11,7 +11,11 @@ import type { Database } from './db/database';
 import { AppError } from './lib/errors';
 import type { Logger } from './lib/logger';
 import { analyticsRouter } from './modules/analytics/analytics.routes';
+import { notificationsRouter, quoteEventsRouter } from './modules/activity/activity.routes';
+import { ActivityService } from './modules/activity/activity.service';
 import { attachmentsRouter, quoteAttachmentsRouter } from './modules/attachments/attachments.routes';
+import { authRouter, requireAuth, requireRole } from './modules/auth/auth.routes';
+import { AuthService } from './modules/auth/auth.service';
 import { AttachmentsService } from './modules/attachments/attachments.service';
 import { backupRouter } from './modules/backup/backup.routes';
 import { BackupService } from './modules/backup/backup.service';
@@ -38,6 +42,11 @@ export interface AppDeps {
   config: AppConfig;
   db: Database;
   log: Logger;
+  /**
+   * Exigir inicio de sesión en la API (por defecto sí). Solo las pruebas de los demás módulos lo
+   * apagan; las pruebas de acceso lo dejan encendido.
+   */
+  requireLogin?: boolean;
   /** Inyectables para pruebas. */
   fetchFn?: FetchFn;
   aiExtractor?: AiExtractor;
@@ -56,7 +65,10 @@ export function createApp({
   researcher,
   webFetcher,
   mailer,
+  requireLogin = true,
 }: AppDeps): Express {
+  const auth = new AuthService(db, config.auth.sessionHours);
+  auth.bootstrapAdmin(config.auth.adminEmail, config.auth.adminPassword, log);
   const catalog = new CatalogService(db);
   const quotes = new QuotesService(db, catalog);
   const refreshed = quotes.refreshSummaries();
@@ -67,6 +79,8 @@ export function createApp({
   const imports = new ImportsService(aiExtractor ?? createDocumentAi(config, log), attachments, log);
   const exchangeRate = new ExchangeRateService(config.exchangeRateTtlMs, log, fetchFn);
   const backup = new BackupService(quotes, attachments, log);
+  const activity = new ActivityService(db);
+  const offerMailer = mailer ?? createMailer(config.mail, log);
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -123,19 +137,36 @@ export function createApp({
   api.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
-  api.use('/quotes/:quoteId/attachments', quoteAttachmentsRouter(attachments, upload));
+  // Acceso: login, salida, quién soy y cambio de contraseña (antes del control de sesión).
+  api.use(
+    '/auth',
+    authRouter(auth, { secureCookie: config.auth.secureCookie, sessionHours: config.auth.sessionHours }),
+  );
+  // Todo lo demás exige sesión iniciada; los respaldos y la configuración, rol de administrador.
+  const noop: express.RequestHandler = (_req, _res, next) => next();
+  const loggedIn = requireLogin ? requireAuth(auth) : noop;
+  const adminOnly = requireLogin ? requireRole('admin') : noop;
+  api.use(loggedIn);
+  api.use('/backup', adminOnly);
+  api.put('/settings/company', adminOnly);
+  api.use('/quotes/:quoteId/attachments', quoteAttachmentsRouter(attachments, upload, activity, quotes));
+  api.use('/quotes/:id/events', quoteEventsRouter(activity, quotes));
+  // Envío de la oferta por correo y guardado en Dropbox: después del control de sesión (solo
+  // usuarios registrados pueden enviar correos desde el buzón de la empresa).
   api.use(
     '/offers',
     offersRouter({
       quotes,
       settings,
-      mailer: mailer ?? createMailer(config.mail, log),
+      mailer: offerMailer,
       folder: new OfferFolder(config.offersDir),
       upload: offerUpload,
+      activity,
     }),
   );
-  api.use('/quotes', quotesRouter(quotes, settings));
-  api.use('/attachments', attachmentsRouter(attachments));
+  api.use('/quotes', quotesRouter(quotes, settings, activity));
+  api.use('/attachments', attachmentsRouter(attachments, activity, quotes));
+  api.use('/notifications', notificationsRouter(activity, quotes, offerMailer.enabled));
   api.use('/catalog', catalogRouter(catalog));
   api.use('/imports', importsRouter(imports, upload));
   api.use(
@@ -150,7 +181,7 @@ export function createApp({
   );
   api.use('/exchange-rate', exchangeRateRouter(exchangeRate));
   api.use('/analytics', analyticsRouter(quotes));
-  api.use('/backup', backupRouter(backup, backupUpload));
+  api.use('/backup', backupRouter(backup, backupUpload, activity));
   api.use('/settings', settingsRouter(settings));
   api.use((_req, res) => {
     res

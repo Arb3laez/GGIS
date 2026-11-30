@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Camera, ExternalLink, Globe, ImagePlus, Map as MapIcon, MapPin, Search } from 'lucide-react';
+import { Camera, ExternalLink, Globe, ImagePlus, Map as MapIcon, MapPin, Search, Upload } from 'lucide-react';
 import {
   BUSINESS_UNIT_LABELS,
   FACILITY_KIND_LABELS,
   FACILITY_KINDS,
   RESEARCH_IMAGE_SLOTS,
   SERVICE_TYPE_LABELS,
+  type AttachmentMeta,
   type ClientResearch,
   type FacilityKind,
   type ResearchImageSlot,
 } from '@ggis/domain';
+import { http } from '../../../api/http';
 import { keys, researchApi, useResearchCapabilities } from '../../../api/queries';
 import { useConfirm } from '../../../shared/confirm';
 import { errorMessage, useToast } from '../../../shared/feedback';
@@ -30,6 +32,12 @@ const SLOT_LABELS: Record<ResearchImageSlot, { title: string; hint: string }> = 
   solution: { title: 'La solución', hint: 'La solución instalada (página 02 de la oferta)' },
 };
 
+/** Nombre del archivo si la imagen del espacio es una imagen propia subida desde el PC; '' si no. */
+const uploadName = (r: ClientResearch, slot: ResearchImageSlot) => {
+  const id = r.images[slot];
+  return (id && r.uploads.find((u) => u.attachmentId === id)?.fileName) || '';
+};
+
 /**
  * Investigación comercial para la oferta: busca en la web a la empresa cliente (dirección, sedes,
  * dónde y qué es el proyecto según la unidad de negocio), la ubica en Google Maps, propone el
@@ -46,6 +54,9 @@ export function ResearchSection() {
   const [running, setRunning] = useState(false);
   const [generating, setGenerating] = useState<ResearchImageSlot[]>([]);
   const [enriching, setEnriching] = useState(false);
+  const [uploading, setUploading] = useState<ResearchImageSlot | 'gallery' | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploadTarget = useRef<ResearchImageSlot | 'gallery'>('gallery');
   const { save } = useSaveQuote();
   const setResearchBusy = useEditor((s) => s.setResearchBusy);
   const r = d.research;
@@ -56,7 +67,7 @@ export function ResearchSection() {
   const mapQueryOf = (x: ClientResearch | null) =>
     x?.address || x?.location || [name, city].filter(Boolean).join(', ');
   const mapQuery = mapQueryOf(r);
-  const busy = running || enriching || generating.length > 0;
+  const busy = running || enriching || generating.length > 0 || uploading !== null;
   const unitLine = [
     d.businessUnit ? BUSINESS_UNIT_LABELS[d.businessUnit] : '',
     d.serviceType ? SERVICE_TYPE_LABELS[d.serviceType] : '',
@@ -106,6 +117,15 @@ export function ResearchSection() {
           .join('; ')
           .slice(0, 1_500),
       });
+      // Las imágenes propias (subidas desde el PC) se conservan al investigar de nuevo, y siguen en
+      // su espacio de la oferta si estaban puestas.
+      const uploads = r?.uploads ?? [];
+      const own = new Set(uploads.map((u) => u.attachmentId));
+      result.uploads = uploads;
+      for (const slot of RESEARCH_IMAGE_SLOTS) {
+        const id = r?.images[slot];
+        if (id && own.has(id)) result.images[slot] = id;
+      }
       edit((x) => void (x.research = result));
       setRunning(false);
       if (!quoteId) {
@@ -137,6 +157,7 @@ export function ResearchSection() {
         current.images.solution,
         current.mapImage,
         ...current.photos.map((p) => p.attachmentId),
+        ...current.uploads.map((u) => u.attachmentId),
       ].filter(Boolean),
     );
     const ids = [
@@ -242,8 +263,13 @@ export function ResearchSection() {
           const previous = research.images[slot];
           const meta = await researchApi.image({ quoteId, slot, prompt: imagePrompt(research, slot) });
           edit((x) => void (x.research && (x.research.images[slot] = meta.id)));
-          // Solo se borra la anterior si era generada con IA (las fotos reales quedan en la galería).
-          if (previous && !research.photos.some((p) => p.attachmentId === previous))
+          // Solo se borra la anterior si era generada con IA (las fotos reales y las imágenes propias
+          // quedan en su galería).
+          if (
+            previous &&
+            !research.photos.some((p) => p.attachmentId === previous) &&
+            !research.uploads.some((u) => u.attachmentId === previous)
+          )
             await researchApi.removeImage(previous).catch(() => undefined);
         }),
       );
@@ -254,6 +280,72 @@ export function ResearchSection() {
     } finally {
       setGenerating([]);
     }
+  }
+
+  /** Abre el selector de archivos del PC; la imagen queda en el espacio indicado (o solo en la galería). */
+  function pickFile(target: ResearchImageSlot | 'gallery') {
+    uploadTarget.current = target;
+    fileInput.current?.click();
+  }
+
+  async function uploadFiles(files: File[]) {
+    if (!quoteId || !r || !files.length) return;
+    const target = uploadTarget.current;
+    const images = files.filter((f) => /^image\/(png|jpe?g|webp)$/i.test(f.type));
+    if (images.length < files.length) notify('Solo se aceptan imágenes PNG, JPG o WEBP.', true);
+    if (!images.length) return;
+    setUploading(target);
+    try {
+      const added: AttachmentMeta[] = [];
+      for (const file of images) {
+        added.push(await http.upload<AttachmentMeta>(`/api/quotes/${quoteId}/attachments`, file));
+      }
+      const previous = target === 'gallery' ? null : r.images[target];
+      edit((x) => {
+        if (!x.research) return;
+        x.research.uploads = [
+          ...x.research.uploads,
+          ...added.map((a) => ({ attachmentId: a.id, fileName: a.fileName.slice(0, 200) })),
+        ].slice(-24);
+        if (target !== 'gallery') x.research.images[target] = added[0]!.id;
+      });
+      // Si reemplaza una imagen generada con IA, esa se borra (las fotos y las propias se conservan).
+      if (
+        previous &&
+        !r.photos.some((p) => p.attachmentId === previous) &&
+        !r.uploads.some((u) => u.attachmentId === previous)
+      )
+        await researchApi.removeImage(previous).catch(() => undefined);
+      void qc.invalidateQueries({ queryKey: keys.attachments(quoteId) });
+      notify(
+        target === 'gallery'
+          ? `${added.length === 1 ? 'Imagen subida' : `${added.length} imágenes subidas`}. Elige en qué espacio de la oferta va.`
+          : `Imagen puesta en «${SLOT_LABELS[target].title}».`,
+      );
+    } catch (err) {
+      notify(errorMessage(err), true);
+    } finally {
+      setUploading(null);
+    }
+  }
+
+  async function removeUpload(id: string) {
+    if (!r || !quoteId) return;
+    const ok = await confirm({
+      title: '¿Quitar la imagen?',
+      message: 'La imagen se borra de esta cotización. La que tienes en tu PC no se toca.',
+      confirmLabel: 'Quitar imagen',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    edit((x) => {
+      if (!x.research) return;
+      x.research.uploads = x.research.uploads.filter((u) => u.attachmentId !== id);
+      for (const slot of RESEARCH_IMAGE_SLOTS)
+        if (x.research.images[slot] === id) x.research.images[slot] = null;
+    });
+    await researchApi.removeImage(id).catch(() => undefined);
+    void qc.invalidateQueries({ queryKey: keys.attachments(quoteId) });
   }
 
   return (
@@ -522,8 +614,20 @@ export function ResearchSection() {
             Imágenes alusivas para la oferta
           </SectionTitle>
           {!quoteId ? (
-            <div className="hint">Guarda la cotización para poder generar las imágenes.</div>
+            <div className="hint">Guarda la cotización para poder generar o subir las imágenes.</div>
           ) : null}
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              void tracked(() => uploadFiles(uploadTarget.current === 'gallery' ? files : files.slice(0, 1)));
+            }}
+          />
           <div className="grid-2" style={{ alignItems: 'start' }}>
             {RESEARCH_IMAGE_SLOTS.map((slot) => (
               <div key={slot}>
@@ -537,9 +641,11 @@ export function ResearchSection() {
                   {SLOT_LABELS[slot].hint} ·{' '}
                   {photoCredit(r, slot)
                     ? `foto real · ${photoCredit(r, slot)}`
-                    : r.images[slot]
-                      ? 'generada con IA'
-                      : 'imagen de la biblioteca G&G (aún sin imagen del proyecto: pulsa «Generar con IA»)'}
+                    : uploadName(r, slot)
+                      ? `imagen propia · ${uploadName(r, slot)}`
+                      : r.images[slot]
+                        ? 'generada con IA'
+                        : 'imagen de la biblioteca G&G (aún sin imagen del proyecto: pulsa «Generar con IA»)'}
                 </div>
                 <TextArea
                   label="Descripción de la imagen (la IA la usa para generarla)"
@@ -557,9 +663,22 @@ export function ResearchSection() {
                     <ImagePlus size={13} />{' '}
                     {generating.includes(slot)
                       ? 'Generando…'
-                      : r.images[slot] && !photoCredit(r, slot)
+                      : r.images[slot] && !photoCredit(r, slot) && !uploadName(r, slot)
                         ? 'Generar otra'
                         : 'Generar con IA'}
+                  </button>
+                  <button
+                    type="button"
+                    className="small"
+                    disabled={!quoteId || busy}
+                    title={
+                      !quoteId
+                        ? 'Guarda la cotización para subir imágenes'
+                        : 'Elige una imagen de tu PC (PNG, JPG o WEBP)'
+                    }
+                    onClick={() => pickFile(slot)}
+                  >
+                    <Upload size={13} /> {uploading === slot ? 'Subiendo…' : 'Biblioteca G&G'}
                   </button>
                   {r.images[slot] ? (
                     <button
@@ -567,13 +686,73 @@ export function ResearchSection() {
                       className="small"
                       onClick={() => edit((x) => void (x.research && (x.research.images[slot] = null)))}
                     >
-                      Usar la biblioteca G&G
+                      Imagen por defecto
                     </button>
                   ) : null}
                 </div>
               </div>
             ))}
           </div>
+          <SectionTitle
+            icon={<Upload size={16} />}
+            right={
+              <button
+                type="button"
+                className="small"
+                disabled={!quoteId || busy}
+                title={
+                  !quoteId
+                    ? 'Guarda la cotización para subir imágenes'
+                    : 'PNG, JPG o WEBP; puedes elegir varias'
+                }
+                onClick={() => pickFile('gallery')}
+              >
+                <Upload size={14} /> {uploading === 'gallery' ? 'Subiendo…' : 'Subir imágenes desde el PC'}
+              </button>
+            }
+          >
+            Mis imágenes (desde el PC)
+          </SectionTitle>
+          {r.uploads.length ? (
+            <div className="research-photos">
+              {r.uploads.map((u) => (
+                <figure key={u.attachmentId}>
+                  <img src={attachmentUrl(u.attachmentId)} alt={u.fileName} loading="lazy" />
+                  <figcaption>
+                    <span title={u.fileName}>{u.fileName}</span>
+                    <span>
+                      {RESEARCH_IMAGE_SLOTS.map((slot) => (
+                        <button
+                          key={slot}
+                          type="button"
+                          className={r.images[slot] === u.attachmentId ? 'small primary' : 'small'}
+                          onClick={() =>
+                            edit((x) => void (x.research && (x.research.images[slot] = u.attachmentId)))
+                          }
+                        >
+                          {SLOT_LABELS[slot].title}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="small"
+                        aria-label={`Quitar ${u.fileName}`}
+                        onClick={() => void removeUpload(u.attachmentId)}
+                      >
+                        Quitar
+                      </button>
+                    </span>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          ) : (
+            <div className="hint" style={{ marginTop: 6 }}>
+              Sube fotos propias (de obras, del cliente o de G&G) y elige si van en «La necesidad» o en «La
+              solución» de la oferta.
+            </div>
+          )}
+
           <SelectField<FacilityKind>
             label="Tipo de instalación (imagen de la biblioteca G&G si no se genera con IA)"
             value={r.imageTheme}

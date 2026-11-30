@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { MenuSelect } from './gyg/gyg';
 
 /** Pesos con punto de miles (admite decimales): $16.000 · $12,5. */
 export const formatPesos = (n: number) => `$${n.toLocaleString('es-CO', { maximumFractionDigits: 2 })}`;
@@ -176,17 +177,64 @@ export function SelectField<T extends string>({
   hint?: ReactNode;
   emptyLabel?: string;
 }) {
+  // Misma lista desplegable de diseño propio que en Cotizaciones (no el menú nativo del navegador).
+  const items = [
+    ...(emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : []),
+    ...options.map(([v, l]) => ({ value: v as string, label: l })),
+  ];
   return (
     <Field label={label} hint={hint}>
-      <select value={value ?? ''} onChange={(e) => onChange((e.target.value || null) as T | null)}>
-        {emptyLabel !== undefined ? <option value="">{emptyLabel}</option> : null}
-        {options.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
-      </select>
+      <MenuSelect
+        value={value ?? ''}
+        options={items}
+        onChange={(v) => onChange((v || null) as T | null)}
+        ariaLabel={label}
+        className="gyg-mselect"
+        buttonClassName="gyg-mselect__btn"
+        chevronClassName="gyg-mselect__chev"
+      />
     </Field>
+  );
+}
+
+/**
+ * Lista desplegable compacta para tablas y filas (tipo de pago, moneda, complejidad…), con el
+ * mismo menú de diseño propio que el resto del cotizador.
+ */
+export function CellSelect<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  emptyLabel,
+  style,
+  disabled,
+}: {
+  value: T | '';
+  options: ReadonlyArray<readonly [T, string]>;
+  onChange: (v: T) => void;
+  ariaLabel?: string;
+  /** Opción vacía al inicio (ej. «Asignar a ítem…»). */
+  emptyLabel?: string;
+  style?: CSSProperties;
+  disabled?: boolean;
+}) {
+  const items = [
+    ...(emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : []),
+    ...options.map(([v, l]) => ({ value: v as string, label: l })),
+  ];
+  return (
+    <MenuSelect
+      value={value}
+      options={items}
+      onChange={(v) => onChange(v as T)}
+      ariaLabel={ariaLabel}
+      disabled={disabled}
+      style={style}
+      className="gyg-mselect gyg-mselect--cell"
+      buttonClassName="gyg-mselect__btn"
+      chevronClassName="gyg-mselect__chev"
+    />
   );
 }
 

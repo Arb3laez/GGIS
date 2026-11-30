@@ -15,7 +15,13 @@ import {
 } from '@ggis/domain';
 import proposalCss from './proposal.css?raw';
 import { describeItem, effectiveBusinessUnit, fillTerms, proposalContent } from './proposal-content';
-import { attachmentUrl, coverImages, LibraryImage, offerImages, photoCredit } from '../../shared/LibraryImage';
+import {
+  attachmentUrl,
+  coverImages,
+  LibraryImage,
+  offerImages,
+  photoCredit,
+} from '../../shared/LibraryImage';
 import { field } from './offer-fields';
 
 const ITEMS_PER_PAGE = 9;
@@ -157,24 +163,20 @@ export function ProposalDocument({ quote: q, company }: { quote: Quote; company:
   // En Incendios, la solución (detección o extinción) dice más que la unidad sola.
   const solutionLabel =
     unit === 'fire' && q.solution?.startsWith('fire_') ? SOLUTION_TEMPLATES[q.solution].label : '';
-  const unitLine = [solutionLabel || unitLabel, serviceLabel].filter(Boolean).join(' · ') || 'Solución integral';
+  const unitLine =
+    [solutionLabel || unitLabel, serviceLabel].filter(Boolean).join(' · ') || 'Solución integral';
   const validUntil = formatLongDate(addDaysIso(q.issueDate, q.validDays));
   // TRM usada para los precios: valor, fecha de vigencia y origen.
   const trmValue = `$${q.exchangeRate.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const trmOn = q.exchangeRateOn ?? null;
+  // Fecha de la TRM: la guardada al consultarla o, en cotizaciones anteriores a ese dato, la
+  // fecha de elaboración de la oferta (la TRM se tomó al crearla). Siempre sale una fecha.
+  const trmDate = formatLongDate(q.exchangeRateOn ?? q.issueDate);
   const trmSource =
     q.exchangeRateSource === 'trm-oficial'
       ? 'TRM oficial'
       : q.exchangeRateSource === 'mercado'
-        ? 'tasa de mercado'
+        ? 'Tasa de mercado'
         : 'TRM';
-  const trmWhen = trmOn
-    ? ` (${trmSource} del ${formatLongDate(trmOn)})`
-    : ' (al momento de elaborar la oferta)';
-  const hasUsd = items.some((b) => b.isBillable && q.items.find((i) => i.id === b.id)?.currency === 'USD');
-  const trmText = hasUsd
-    ? `Los precios de los equipos cotizados en dólares se calcularon con una TRM de ${trmValue}${trmWhen}. Si la TRM varía significativamente antes de la orden de compra, los valores podrán ajustarse.`
-    : `TRM de referencia al elaborar la oferta: ${trmValue}${trmWhen}.`;
   const itemPages = billable.length ? chunk(billable, ITEMS_PER_PAGE) : [[]];
   // Plan de pagos por cortes (anticipos, cortes de obra, pago final) con su valor en pesos.
   const schedule = paymentSchedule(q, breakdown);
@@ -273,9 +275,22 @@ export function ProposalDocument({ quote: q, company }: { quote: Quote; company:
 
       {/* 01 · PORTADA */}
       <section className="pp-page pp-first pp-cover">
-        <LibraryImage className="pp-cover-img" candidates={coverImages(q.research, unit)} alt="Servicio propuesto" />
+        <LibraryImage
+          className="pp-cover-img"
+          candidates={coverImages(q.research, unit)}
+          alt="Servicio propuesto"
+        />
         <div className="pp-cover-line" />
         <div className="pp-cover-vertical">Seguridad que responde</div>
+        {/* Fecha en que se hizo la oferta, al principio de la hoja. */}
+        <div
+          className="pp-cover-date"
+          contentEditable={false}
+          title="Se cambia en el cotizador (Cliente → Fecha de la oferta)"
+        >
+          <span>Fecha de la oferta</span>
+          <b>{formatLongDate(q.issueDate)}</b>
+        </div>
         <div className="pp-cover-left">
           <div className="pp-cover-logo">
             <img src="/brand/gyg.png" alt={company.tradeName} />
@@ -483,6 +498,20 @@ export function ProposalDocument({ quote: q, company }: { quote: Quote; company:
                 <SectionHead number="03" title={'Detalle económico\n(continuación)'} />
               )}
 
+              {first ? (
+                <div
+                  className="pp-trm-bar"
+                  contentEditable={false}
+                  title="Se cambia en el cotizador (Ítems → TRM de la oferta)"
+                >
+                  <span>TRM al momento de cotizar</span>
+                  <b>{trmValue}</b>
+                  <span>
+                    {trmDate}
+                    {trmSource !== 'TRM' ? ` · ${trmSource}` : ''}
+                  </span>
+                </div>
+              ) : null}
               <table className="pp-table">
                 <thead>
                   <tr>
@@ -588,14 +617,6 @@ export function ProposalDocument({ quote: q, company }: { quote: Quote; company:
                   <p className="pp-note">
                     Valores en pesos colombianos. Oferta válida hasta el {validUntil}. Los precios están
                     sujetos a cambios si cambian las especificaciones o el alcance.
-                  </p>
-                  {/* TRM con la que se calcularon los precios al crear la oferta (se cambia en el cotizador). */}
-                  <p
-                    className="pp-note pp-trm"
-                    contentEditable={false}
-                    title="Se cambia en el cotizador (Ítems → TRM del día)"
-                  >
-                    {trmText}
                   </p>
                 </>
               ) : null}

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { blankItem, type ImportedRow, type PriceMatchResult } from '@ggis/domain';
 import { importsApi, keys, useImportCapabilities } from '../../../api/queries';
 import { errorMessage, useToast } from '../../../shared/feedback';
-import { formatPrice, NumberInput } from '../../../shared/inputs';
+import { CellSelect, formatPrice, NumberInput } from '../../../shared/inputs';
 import { useDraft, useEdit, useEditor } from '../store';
 import { PriceMatchReview, type PriceUpdate } from './PriceMatchReview';
 
@@ -449,14 +449,15 @@ export function ImportPanel() {
                       <NumberInput value={r.quantity} onChange={(n) => setRow(i, { quantity: n ?? 0 })} />
                     </td>
                     <td>
-                      <select
-                        className="cell"
+                      <CellSelect<'COP' | 'USD'>
                         value={r.currency}
-                        onChange={(e) => setRow(i, { currency: e.target.value as 'COP' | 'USD' })}
-                      >
-                        <option value="COP">COP</option>
-                        <option value="USD">USD</option>
-                      </select>
+                        ariaLabel="Moneda"
+                        options={[
+                          ['COP', 'COP'],
+                          ['USD', 'USD'],
+                        ]}
+                        onChange={(v) => setRow(i, { currency: v })}
+                      />
                     </td>
                     <td>
                       <NumberInput

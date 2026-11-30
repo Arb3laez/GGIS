@@ -12,12 +12,19 @@ export class ApiError extends Error {
   }
 }
 
+/** Evento que avisa que la sesión terminó (lo escucha la puerta de acceso). */
+export const SESSION_EVENT = 'ggis:session';
+
 async function handle<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T;
   const isJson = res.headers.get('content-type')?.includes('application/json');
   const body: unknown = isJson ? await res.json() : await res.text();
   if (!res.ok) {
     const err = (body as ApiErrorBody | undefined)?.error;
+    // Sesión vencida: la puerta de acceso vuelve a pedir el login. Las rutas de acceso no avisan:
+    // «quién soy» responde 401 sin sesión y avisar crearía un ciclo.
+    const isAuthRoute = new URL(res.url, window.location.href).pathname.startsWith('/api/auth/');
+    if (!isAuthRoute && res.status === 401) window.dispatchEvent(new Event(SESSION_EVENT));
     throw new ApiError(
       res.status,
       err?.code ?? 'http_error',

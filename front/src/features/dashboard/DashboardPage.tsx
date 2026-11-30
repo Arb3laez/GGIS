@@ -38,6 +38,8 @@ import { errorMessage, useToast } from '../../shared/feedback';
 import { PartChart } from '../quotes/PartChart';
 import { MonthlyChart } from './MonthlyChart';
 import { UnitHeatmap } from './UnitHeatmap';
+import { GlassBackground } from '../../shared/GlassBackground';
+import './dashboard-glass.css';
 
 const SERIES = Array.from({ length: 7 }, (_, i) => `var(--series-${i + 1})`);
 
@@ -72,7 +74,8 @@ export function DashboardPage() {
   const pipelineCount = d.byStatus.sent.count + d.byStatus.negotiating.count;
 
   return (
-    <>
+    <div className="glass-page dash-glass">
+      <GlassBackground />
       <div className="hero">
         <div className="hero-welcome">
           <div className="kicker">{greeting()}</div>
@@ -328,7 +331,7 @@ export function DashboardPage() {
           </table>
         </div>
       </section>
-    </>
+    </div>
   );
 }
 

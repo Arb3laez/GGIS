@@ -299,6 +299,7 @@ export function createClientResearcher(
         imagePrompts: { need: clip(r.imagePromptNeed, 1_000), solution: clip(r.imagePromptSolution, 1_000) },
         images: { need: null, solution: null },
         photos: [],
+        uploads: [],
         mapImage: null,
       };
     },

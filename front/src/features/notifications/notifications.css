@@ -1,0 +1,271 @@
+/* Campana de notificaciones: panel de vidrio con el historial, seguimientos y correo (marca G&G). */
+.notif {
+  position: relative;
+}
+.notif .notif__bell {
+  position: relative;
+}
+.notif__count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(140deg, #0094f8, #0a6cd0);
+  border: 2px solid var(--surface-page);
+  animation: notif-pop 0.3s ease;
+}
+
+.notif__pop {
+  position: absolute;
+  right: -52px;
+  top: calc(100% + 8px);
+  z-index: 60;
+  width: min(420px, calc(100vw - 32px));
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 22px 56px rgba(15, 34, 51, 0.2);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  animation: notif-in 0.18s ease-out;
+  overflow: hidden;
+}
+.notif__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px 8px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.notif .notif__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  min-height: 0;
+  border-radius: 8px;
+  color: var(--action);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notif .notif__link:disabled {
+  color: var(--ink-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.notif__tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.notif .notif__tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  min-height: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notif .notif__tabs button.is-on {
+  background: var(--action);
+  color: #fff;
+}
+.notif__pill {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 18px;
+  text-align: center;
+  background: var(--surface-tint);
+  color: var(--action);
+}
+.notif__tabs .is-on .notif__pill {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.notif__body {
+  max-height: min(460px, 70vh);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+.notif__list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+}
+.notif .notif__item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px;
+  min-height: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  position: relative;
+}
+.notif .notif__item:hover,
+.notif .notif__item:focus-visible {
+  background: var(--surface-tint);
+  outline: none;
+}
+.notif .notif__item.is-unread {
+  background: rgba(0, 148, 248, 0.07);
+}
+.notif .notif__item.is-unread::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: #0094f8;
+}
+.notif__icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-tint);
+  color: var(--action);
+}
+.notif__icon--quote_deleted {
+  background: var(--status-lost-bg);
+  color: var(--status-lost-ink);
+}
+.notif__icon--send_status_changed,
+.notif__icon--offer_email_opened,
+.notif__icon--offer_email_sent {
+  background: var(--status-won-bg);
+  color: var(--status-won-ink);
+}
+.notif__icon--follow {
+  background: #fdf1dc;
+  color: #8a5300;
+}
+.notif__text {
+  display: grid;
+  gap: 2px;
+  line-height: 1.4;
+  min-width: 0;
+}
+.notif__meta {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notif__time {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  padding-top: 2px;
+}
+.notif__due {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--action);
+  white-space: nowrap;
+  padding-top: 2px;
+}
+.notif__due.is-overdue {
+  color: var(--status-lost-ink);
+}
+.notif__empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.notif__email {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 26px 22px 24px;
+  text-align: center;
+  color: var(--ink);
+}
+.notif__email p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.notif__email .notif__hint {
+  font-size: 12px;
+}
+.notif__email-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(140deg, #0094f8, #0a6cd0);
+  box-shadow: 0 8px 20px rgba(10, 108, 208, 0.3);
+}
+
+@keyframes notif-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+@keyframes notif-pop {
+  from {
+    transform: scale(0.4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notif__pop,
+  .notif__count {
+    animation: none;
+  }
+}
+@media (max-width: 640px) {
+  .notif__pop {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    top: 72px;
+    width: auto;
+  }
+}

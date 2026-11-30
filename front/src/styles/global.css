@@ -947,6 +947,114 @@ textarea:focus-visible {
 select {
   color-scheme: light;
 }
+
+/* Lista desplegable propia del editor (MenuSelect): mismo aspecto que los campos, menú de vidrio */
+.gyg-mselect {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.gyg-mselect__btn {
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 9px 36px 9px 12px;
+  background: var(--panel-2);
+  width: 100%;
+  min-height: 40px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.gyg-mselect__btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.gyg-mselect.is-open .gyg-mselect__btn {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 4px rgba(0, 148, 248, 0.14);
+}
+.gyg-mselect__btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.gyg-mselect__chev {
+  position: absolute;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  color: var(--text-2);
+  transition: transform 0.2s ease;
+}
+/* Variante compacta para tablas y filas (como los campos .cell) */
+.gyg-mselect--cell {
+  width: 100%;
+  min-width: 0;
+}
+.gyg-mselect--cell .gyg-mselect__btn {
+  font-size: 13px;
+  border-color: transparent;
+  border-radius: 10px;
+  padding: 7px 26px 7px 9px;
+  min-height: 34px;
+}
+.gyg-mselect--cell .gyg-mselect__btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+.gyg-mselect--cell .gyg-mselect__chev {
+  right: 8px;
+  width: 14px;
+  height: 14px;
+}
+.items-table .gyg-mselect--cell .gyg-mselect__btn {
+  font-size: 12px;
+  padding: 6px 22px 6px 8px;
+  min-height: 30px;
+}
+.items-table .gyg-mselect--cell .gyg-mselect__chev {
+  right: 6px;
+}
+/* Estado de la cotización en el encabezado: píldora de color */
+.gyg-mselect--pill {
+  display: inline-flex;
+}
+.gyg-mselect--pill .gyg-mselect__btn {
+  width: auto;
+  min-height: 0;
+  border: none;
+  border-radius: var(--pill);
+  padding: 6px 30px 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.gyg-mselect--pill .gyg-mselect__btn:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+.gyg-mselect--pill.is-open .gyg-mselect__btn {
+  box-shadow: 0 0 0 3px rgba(0, 148, 248, 0.18);
+}
+.gyg-mselect--pill .gyg-mselect__chev,
+.gyg-mselect--pill.is-open .gyg-mselect__chev {
+  color: inherit;
+  right: 10px;
+  width: 14px;
+  height: 14px;
+}
+.gyg-mselect.is-open .gyg-mselect__chev {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gyg-mselect__chev {
+    transition: none;
+  }
+}
 input[type='date'] {
   color-scheme: light;
 }
@@ -1789,6 +1897,24 @@ button.match-remove:hover {
 .items-table select.cell {
   padding: 4px;
   font-size: 11px;
+}
+.items-table td.margin-cell {
+  min-width: 72px;
+}
+/* Margen editable: conserva el color según qué tan sano es (verde, ámbar, rojo) */
+.margin-cell .cell {
+  color: inherit;
+  font-weight: 700;
+  text-align: center;
+}
+/* Margen fijado a mano: borde punteado para distinguirlo del automático */
+.margin-cell.is-fixed .cell {
+  border: 1px dashed currentColor;
+}
+.margin-cell .cell::placeholder {
+  color: inherit;
+  opacity: 0.75;
+  font-weight: 700;
 }
 .items-table thead th {
   white-space: normal;

@@ -39,7 +39,10 @@ export class QuotesService {
     return toQuote(r);
   }
 
-  create(draft: QuoteDraft, opts: { number?: string } = {}): Quote {
+  create(
+    draft: QuoteDraft,
+    opts: { number?: string; id?: string; createdAt?: string; updatedAt?: string } = {},
+  ): Quote {
     const ts = this.now().toISOString();
     const quote = transaction(this.db, () => {
       let number = opts.number;
@@ -48,13 +51,17 @@ export class QuotesService {
         const n = /^OT-(\d+)$/.exec(number);
         if (n) this.repo.bumpCounterTo(Number(n[1]));
       }
+      // Al importar se conserva el id del respaldo (así una segunda importación lo reconoce).
+      const id = opts.id && !this.repo.idExists(opts.id) ? opts.id : randomUUID();
       const record: QuoteRecord = {
-        id: randomUUID(),
+        id,
         number: number ?? this.repo.nextNumber(),
         version: 1,
-        createdAt: ts,
-        updatedAt: ts,
-        draft: stampStage(normalize(draft), null, this.now()),
+        createdAt: opts.createdAt ?? ts,
+        updatedAt: opts.updatedAt ?? ts,
+        // Una importación conserva la fecha de etapa del respaldo (no es un cambio de etapa de hoy).
+        draft:
+          opts.id && draft.stageUpdatedOn ? normalize(draft) : stampStage(normalize(draft), null, this.now()),
       };
       this.repo.insert(record, summarize(record));
       return toQuote(record);
@@ -176,10 +183,88 @@ export class QuotesService {
     return changed;
   }
 
+  /**
+   * Fusiona una cotización de un respaldo sin crear copias:
+   *  - la busca por id y, si no, por número con el mismo cliente;
+   *  - si no existe, la agrega (con su número, si está libre);
+   *  - si existe y es igual, no hace nada;
+   *  - si el respaldo es más reciente, actualiza la existente (mismo número);
+   *  - si la del cotizador es más reciente, la conserva.
+   * Los datos (incluida la TRM y su fecha) se toman tal como vienen: no se recalcula nada.
+   */
+  mergeFromBackup(q: {
+    id?: string;
+    number: string;
+    createdAt?: string;
+    updatedAt?: string;
+    draft: QuoteDraft;
+  }): { result: 'added' | 'updated' | 'unchanged' | 'kept'; number: string } {
+    let current = q.id ? this.repo.findById(q.id) : null;
+    if (!current) {
+      const byNumber = this.repo.findIdByNumber(q.number);
+      const candidate = byNumber ? this.repo.findById(byNumber) : null;
+      if (candidate && sameClient(candidate.draft, q.draft)) current = candidate;
+    }
+    if (!current) {
+      const created = this.create(q.draft, {
+        number: q.number,
+        ...(q.id ? { id: q.id } : {}),
+        ...(q.createdAt ? { createdAt: q.createdAt } : {}),
+        ...(q.updatedAt ? { updatedAt: q.updatedAt } : {}),
+      });
+      return { result: 'added', number: created.number };
+    }
+    if (sameContent(current.draft, normalize(q.draft)))
+      return { result: 'unchanged', number: current.number };
+    if (q.updatedAt && q.updatedAt > current.updatedAt) {
+      // Se conserva la fecha de etapa que trae el respaldo (no es un cambio hecho hoy).
+      const record: QuoteRecord = {
+        ...current,
+        version: current.version + 1,
+        updatedAt: q.updatedAt,
+        draft: normalize(q.draft),
+      };
+      if (!this.repo.update(record, summarize(record), current.version)) {
+        throw conflict('La cotización cambió mientras se importaba. Intenta de nuevo.');
+      }
+      this.catalog.learnFromItems(record.draft.items);
+      return { result: 'updated', number: current.number };
+    }
+    return { result: 'kept', number: current.number };
+  }
+
   /** Para respaldos: todas las cotizaciones completas. */
   exportAll(): Quote[] {
     return this.repo.listAllIds().map((id) => this.get(id));
   }
+}
+
+const normName = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** Mismo cliente (para reconocer una cotización por número cuando el id no coincide). */
+function sameClient(a: QuoteDraft, b: QuoteDraft): boolean {
+  return normName(a.client.name) === normName(b.client.name);
+}
+
+/** JSON con las claves ordenadas: compara contenido sin depender del orden de los campos. */
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([x], [y]) => x.localeCompare(y)),
+        )
+      : v,
+  );
+}
+
+function sameContent(a: QuoteDraft, b: QuoteDraft): boolean {
+  return stableJson(a) === stableJson(b);
 }
 
 /** Campos del listado que no son montos: si cambian, se reescribe el resumen al arrancar. */

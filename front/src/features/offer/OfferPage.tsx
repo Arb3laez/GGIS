@@ -12,6 +12,7 @@ import {
   type Quote,
 } from '@ggis/domain';
 import { downloadFrom, saveBlob } from '../../api/http';
+import { notificationKeys, notificationsApi } from '../../api/notifications';
 import {
   keys,
   offersApi,
@@ -355,6 +356,8 @@ export function OfferPage() {
     try {
       const saved = await offersApi.save(quote.id, await pdfFile());
       setSavedOffer(saved);
+      // El guardado queda en el historial de la campana.
+      void qc.invalidateQueries({ queryKey: notificationKeys.feed });
       notify('✓ Oferta guardada en Dropbox');
     } catch (err) {
       notify(errorMessage(err), true);
@@ -380,6 +383,8 @@ export function OfferPage() {
       setEmail(null);
       void qc.invalidateQueries({ queryKey: keys.quote(quote.id) });
       void qc.invalidateQueries({ queryKey: keys.quotes, refetchType: 'inactive' });
+      // El envío queda en el historial de la campana (pestaña Correo).
+      void qc.invalidateQueries({ queryKey: notificationKeys.feed });
       notify(`✓ Oferta enviada a ${res.to.join(', ')}${res.saved ? ' y guardada en Dropbox' : ''}`);
     } catch (err) {
       notify(`No se envió: ${errorMessage(err)}`, true);
@@ -410,6 +415,8 @@ export function OfferPage() {
       await downloadHtml();
       await downloadFrom(`/api/quotes/${quote.id}/cost-analysis.xlsx`, 'analisis.xlsx');
       setDropboxPath(`${company.dropboxBasePath}\\${BUSINESS_UNIT_LABELS[quote.businessUnit]}`);
+      // Queda en el historial de la campana.
+      void notificationsApi.quoteEvent(quote.id, 'dropbox_package').catch(() => undefined);
     } catch (err) {
       notify(errorMessage(err), true);
     }
@@ -681,6 +688,11 @@ export function OfferPage() {
             <a
               className={caps?.email ? 'btn small' : 'btn small primary'}
               href={`mailto:${encodeURIComponent(email.to)}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}${email.cc ? `&cc=${encodeURIComponent(email.cc)}` : ''}`}
+              onClick={() => {
+                // Queda en el historial de la campana (el envío lo hace el programa de correo).
+                if (quote)
+                  void notificationsApi.quoteEvent(quote.id, 'offer_email_opened').catch(() => undefined);
+              }}
             >
               Abrir en mi correo
             </a>

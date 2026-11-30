@@ -9,7 +9,7 @@ import {
   type PriceMatchResult,
   type PriceSource,
 } from '@ggis/domain';
-import { formatPrice } from '../../../shared/inputs';
+import { CellSelect, formatPrice } from '../../../shared/inputs';
 
 /** Precio que se aplica a un ítem existente al confirmar. */
 export interface PriceUpdate {
@@ -48,6 +48,13 @@ const fmtQty = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits:
  * dan precio, las alertas, las líneas que no se relacionaron (se pueden asignar a mano) y los
  * ítems que quedan sin precio. Nada se agrega como ítem nuevo.
  */
+
+const LINK_KIND_OPTIONS: Array<[MatchLinkKind, string]> = [
+  ['direct', 'como el equipo'],
+  ['component', 'sumar como componente'],
+  ['shared', 'compartir con otros ítems'],
+];
+
 export function PriceMatchReview({ items, rows, initial, document, exchangeRate, onApply, onCancel }: Props) {
   const [links, setLinks] = useState<MatchLink[]>(() => initial.items.flatMap((i) => i.links));
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
@@ -286,29 +293,21 @@ function UnmatchedLine({
         <div className="hint match-warning">{reason}</div>
       </div>
       <div className="filters">
-        <select
-          className="cell"
-          aria-label="Ítem al que se asigna la línea"
+        <CellSelect<string>
+          ariaLabel="Ítem al que se asigna la línea"
           value={itemId}
-          onChange={(e) => setItemId(e.target.value)}
-        >
-          <option value="">Asignar a ítem…</option>
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <select
-          className="cell"
-          aria-label="Tipo de relación"
+          emptyLabel="Asignar a ítem…"
+          options={options.map((o) => [o.id, o.label] as [string, string])}
+          onChange={setItemId}
+          style={{ flex: '1 1 220px', minWidth: 0 }}
+        />
+        <CellSelect<MatchLinkKind>
+          ariaLabel="Tipo de relación"
           value={kind}
-          onChange={(e) => setKind(e.target.value as MatchLinkKind)}
-        >
-          <option value="direct">como el equipo</option>
-          <option value="component">sumar como componente</option>
-          <option value="shared">compartir con otros ítems</option>
-        </select>
+          options={LINK_KIND_OPTIONS}
+          onChange={setKind}
+          style={{ flex: '0 1 220px', minWidth: 0 }}
+        />
         <button type="button" className="small" disabled={!itemId} onClick={() => onAssign(itemId, kind)}>
           Asignar
         </button>

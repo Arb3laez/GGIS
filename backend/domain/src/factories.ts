@@ -19,8 +19,24 @@ export function newRowId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
+/** Zona horaria del negocio: «hoy» es el día en Colombia, no en hora universal (UTC). */
+export const BUSINESS_TIME_ZONE = 'America/Bogota';
+
+const dayParts = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * Fecha AAAA-MM-DD del día en Colombia. Con hora universal, desde las 7:00 p. m. ya sería el día
+ * siguiente (cambiaría la fecha de la oferta y los seguimientos vencidos). Igual en el servidor,
+ * en el contenedor (que corre en UTC) y en el navegador, sin depender de la zona del equipo.
+ */
 export function todayIso(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  const p = Object.fromEntries(dayParts.formatToParts(now).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
 }
 
 export function blankItem(description = '', unit = ''): QuoteItem {
@@ -97,9 +113,7 @@ export const STAFF_ROLE_PRESETS: readonly StaffRolePreset[] = [
 
 /** Cargos típicos de un proyecto; los días inician en 0. */
 export function defaultStaff(): StaffMember[] {
-  return STAFF_ROLE_PRESETS.map((p) =>
-    blankStaffMember(p.role, p.monthlySalary, p.transportAllowance),
-  );
+  return STAFF_ROLE_PRESETS.map((p) => blankStaffMember(p.role, p.monthlySalary, p.transportAllowance));
 }
 
 export function itemsFromTemplate(solution: Solution): QuoteItem[] {

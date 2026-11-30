@@ -12,7 +12,7 @@ import {
   type PaymentRow,
   type QuoteDraft,
 } from '@ggis/domain';
-import { NumberInput, TextArea } from '../../../shared/inputs';
+import { CellSelect, NumberInput, TextArea } from '../../../shared/inputs';
 import { useBreakdown, useDraft, useEdit } from '../store';
 
 const BASE_LABELS: Record<PaymentBase, string> = {
@@ -104,18 +104,12 @@ export function PaymentPlanEditor() {
             {schedule.rows.map((r) => (
               <tr key={r.id}>
                 <td>
-                  <select
-                    className="cell"
+                  <CellSelect<PaymentKind>
                     value={r.kind}
-                    aria-label="Tipo de pago"
-                    onChange={(e) => editRow(r.id, (x) => void (x.kind = e.target.value as PaymentKind))}
-                  >
-                    {Object.entries(PAYMENT_KIND_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Tipo de pago"
+                    options={Object.entries(PAYMENT_KIND_LABELS) as Array<[PaymentKind, string]>}
+                    onChange={(v) => editRow(r.id, (x) => void (x.kind = v))}
+                  />
                 </td>
                 <td>
                   <input
@@ -143,18 +137,12 @@ export function PaymentPlanEditor() {
                   />
                 </td>
                 <td>
-                  <select
-                    className="cell"
+                  <CellSelect<PaymentBase>
                     value={r.base}
-                    aria-label="Sobre qué se calcula"
-                    onChange={(e) => editRow(r.id, (x) => void (x.base = e.target.value as PaymentBase))}
-                  >
-                    {Object.entries(BASE_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Sobre qué se calcula"
+                    options={Object.entries(BASE_LABELS) as Array<[PaymentBase, string]>}
+                    onChange={(v) => editRow(r.id, (x) => void (x.base = v))}
+                  />
                   {r.base === 'items' ? (
                     <details className="pay-items">
                       <summary>

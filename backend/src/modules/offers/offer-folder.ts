@@ -5,6 +5,8 @@ import { BUSINESS_UNIT_LABELS, type Quote } from '@ggis/domain';
 /** Nombre válido como carpeta o archivo en Windows (conserva tildes y ñ). */
 export function folderName(s: string, max = 80): string {
   const clean = s
+    // Los caracteres de control (\u0000-\u001f) se quitan a propósito: Windows no los admite.
+    // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

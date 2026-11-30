@@ -359,6 +359,34 @@
 .pp-cover-offer .k { font-size: 9pt; color: #dce8ee; }
 .pp-cover-offer .n { font-size: 20pt; color: var(--pp-sky); font-weight: 800; line-height: 1.1; }
 .pp-cover-offer .s { font-size: 8.5pt; color: #dce8ee; line-height: 1.35; }
+/* Fecha de la oferta al principio de la portada (arriba a la derecha). */
+.pp-cover-date {
+  position: absolute;
+  top: 14mm;
+  right: 14mm;
+  z-index: 3;
+  text-align: right;
+  color: #dce8ee;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8mm;
+}
+.pp-cover-date span { font-size: 6.6pt; letter-spacing: 0.15em; text-transform: uppercase; font-weight: 700; }
+.pp-cover-date b { font-size: 11pt; color: #fff; font-weight: 800; }
+/* TRM al momento de cotizar, encima de la tabla de ítems. */
+.pp-trm-bar {
+  display: flex;
+  align-items: baseline;
+  gap: 3mm;
+  margin: 0 0 3mm;
+  padding: 2mm 3mm;
+  background: var(--pp-ice);
+  border-left: 1mm solid var(--pp-blue);
+  font-size: 8.4pt;
+  color: #34434e;
+}
+.pp-trm-bar span:first-child { font-size: 6.8pt; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; color: var(--pp-navy); }
+.pp-trm-bar b { font-size: 10.5pt; color: var(--pp-navy); font-weight: 800; }
 .pp-cover-vertical {
   position: absolute;
   right: 5mm;

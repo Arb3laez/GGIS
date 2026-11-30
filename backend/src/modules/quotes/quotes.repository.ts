@@ -155,7 +155,9 @@ export class QuotesRepository {
       params.$service = filter.serviceType;
     }
     if (filter.search) {
-      where.push('(client_name LIKE $q OR project_name LIKE $q OR number LIKE $q OR contact_name LIKE $q OR contact_phone LIKE $q OR crm LIKE $q)');
+      where.push(
+        '(client_name LIKE $q OR project_name LIKE $q OR number LIKE $q OR contact_name LIKE $q OR contact_phone LIKE $q OR crm LIKE $q)',
+      );
       params.$q = `%${filter.search.replace(/[%_]/g, '')}%`;
     }
     const rows = this.db
@@ -260,6 +262,18 @@ export class QuotesRepository {
          WHERE id = $id`,
       )
       .run({ $id: id, ...summaryParams(summary) });
+  }
+
+  /** Id de la cotización vigente (no eliminada) con ese número, si existe. */
+  findIdByNumber(number: string): string | null {
+    const r = this.db.prepare('SELECT id FROM quotes WHERE number = ? AND deleted_at IS NULL').get(number) as
+      Row | undefined;
+    return r ? String(r.id) : null;
+  }
+
+  /** El id ya está usado (aunque la cotización esté eliminada). */
+  idExists(id: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM quotes WHERE id = ?').get(id);
   }
 
   numberExists(number: string): boolean {

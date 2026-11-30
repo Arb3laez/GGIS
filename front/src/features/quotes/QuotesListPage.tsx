@@ -10,7 +10,7 @@ import {
   SEND_STATUS_LABELS,
   SEND_STATUSES,
   SERVICE_TYPE_LABELS,
-  SERVICE_TYPES,
+  SELECTABLE_SERVICE_TYPES,
   todayIso,
   type Quote,
   type QuoteSummary,
@@ -32,7 +32,9 @@ import {
   type QuoteAction,
 } from '../../shared/gyg/gyg';
 import { fromGygStatus, toGygStatus } from '../../shared/status';
+import { GlassBackground } from '../../shared/GlassBackground';
 import { applyForm, QuoteFormPanel, type QuoteFormValue } from './QuoteFormPanel';
+import './quotes-glass.css';
 
 const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const options = <T extends string>(first: string, keys: readonly T[], labels: Record<T, string>) => [
@@ -107,9 +109,13 @@ export function QuotesListPage() {
     try {
       const r = await backupApi.import(file);
       m.invalidate();
-      notify(
-        `Se importaron ${r.imported} cotizaciones${r.attachments ? ` y ${r.attachments} adjuntos` : ''}.`,
-      );
+      const parts = [`${r.imported} agregadas`];
+      if (r.updated != null) parts.push(`${r.updated} actualizadas`);
+      if (r.unchanged != null) parts.push(`${r.unchanged} ya estaban iguales`);
+      if (r.updated != null && r.skipped)
+        parts.push(`${r.skipped} se dejaron como estaban (más recientes aquí)`);
+      if (r.attachments) parts.push(`${r.attachments} adjuntos`);
+      notify(`Respaldo importado sin duplicar: ${parts.join(' · ')}.`);
       if (r.warnings.length) notify(r.warnings.slice(0, 3).join(' · '), true);
     } catch (err) {
       notify(errorMessage(err), true);
@@ -210,7 +216,8 @@ export function QuotesListPage() {
   }
 
   return (
-    <div className="gyg-screen">
+    <div className="gyg-screen glass-page quotes-glass">
+      <GlassBackground />
       <PageHeader title="Cotizaciones">
         <Button
           variant="secondary"
@@ -272,7 +279,14 @@ export function QuotesListPage() {
             label="Servicio"
             value={f.svc}
             onChange={setParam('service')}
-            options={options('Todos los servicios', SERVICE_TYPES, SERVICE_TYPE_LABELS)}
+            options={options(
+              'Todos los servicios',
+              // «Suministro» ya no se ofrece; solo aparece si alguna cotización antigua lo tiene.
+              rows.some((r) => r.serviceType === 'supply')
+                ? ['supply' as const, ...SELECTABLE_SERVICE_TYPES]
+                : SELECTABLE_SERVICE_TYPES,
+              SERVICE_TYPE_LABELS,
+            )}
           />
         </div>
         <div className="gyg-filterbar__row gyg-filterbar__row--more">

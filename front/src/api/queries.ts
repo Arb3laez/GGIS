@@ -191,7 +191,11 @@ export const offersApi = {
 };
 
 // ---------- TRM ----------
-export const exchangeRateApi = { current: () => http.get<ExchangeRateInfo>('/api/exchange-rate') };
+export const exchangeRateApi = {
+  current: () => http.get<ExchangeRateInfo>('/api/exchange-rate'),
+  /** TRM oficial vigente en una fecha (AAAA-MM-DD). */
+  onDate: (date: string) => http.get<ExchangeRateInfo>(`/api/exchange-rate?date=${encodeURIComponent(date)}`),
+};
 
 // ---------- Configuración ----------
 export function useCompanyProfile() {

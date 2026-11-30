@@ -19,6 +19,15 @@ backups/
 /legacy/
 cotizaciones-ggis-*.json
 
+# Capturas de pantalla, propuestas y PDF reales (pueden tener datos de clientes): nunca se versionan.
+# Las imágenes de la app van en front/public/ y esas sí se versionan.
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.pdf
+docs/propuestas/
+
 # Archivos internos de Claude Code
 .claude/scheduled_tasks.lock
 

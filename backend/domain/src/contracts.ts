@@ -1,5 +1,7 @@
 import type {
+  ActivityType,
   BusinessUnit,
+  UserRole,
   LossReason,
   QuoteStatus,
   SendStatus,
@@ -96,7 +98,13 @@ export interface ImportPreview {
 }
 
 export interface BackupImportResult {
+  /** Cotizaciones agregadas (no estaban). */
   imported: number;
+  /** Cotizaciones que ya estaban y se actualizaron con la versión más reciente del respaldo. */
+  updated?: number;
+  /** Cotizaciones que ya estaban iguales (no se tocaron). */
+  unchanged?: number;
+  /** Omitidas (en la fusión: la del cotizador era más reciente). */
   skipped: number;
   attachments: number;
   warnings: string[];
@@ -108,4 +116,49 @@ export interface ApiErrorBody {
     message: string;
     details?: unknown;
   };
+}
+
+/** Usuario con sesión iniciada (lo que el front sabe de quién entró). */
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+/** Un evento del historial (campana). */
+export interface ActivityItem {
+  id: string;
+  type: ActivityType;
+  quoteId: string | null;
+  quoteNumber: string | null;
+  clientName: string | null;
+  /** Qué pasó, en una frase (sin el nombre de quien lo hizo). */
+  message: string;
+  /** Quién lo hizo («Sistema» si no hubo usuario). */
+  actorName: string;
+  createdAt: string;
+  /** Ya lo vio el usuario conectado (sus propias acciones cuentan como vistas). */
+  read: boolean;
+}
+
+/** Seguimiento vencido o próximo de una cotización abierta. */
+export interface FollowUpNotice {
+  quoteId: string;
+  quoteNumber: string;
+  clientName: string;
+  projectName: string;
+  /** Fecha del seguimiento; null = sin fecha pero ya pasaron los días de espera desde la oferta. */
+  date: string | null;
+  overdue: boolean;
+}
+
+/** Lo que muestra la campana. */
+export interface NotificationsFeed {
+  activity: ActivityItem[];
+  followUps: FollowUpNotice[];
+  /** Eventos sin ver + seguimientos vencidos (el número de la campana). */
+  badge: number;
+  /** Correo de la empresa conectado (aún no: se registra a mano). */
+  emailConnected: boolean;
 }

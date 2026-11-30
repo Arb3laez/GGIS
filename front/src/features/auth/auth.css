@@ -1,0 +1,430 @@
+/* =============================================================================
+   Acceso (login y cambio de contraseña) con la identidad G&G: azul marino #0F2233, azules de
+   acción #0094F8 / #0A6CD0, hielo #EAF2F9, tipografía Manrope y el estilo vidrio del cotizador.
+   ============================================================================= */
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  background: var(--surface-page);
+  font-family: var(--font-sans);
+}
+
+/* Panel de marca (izquierda) */
+.auth-brand {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 0% 100%, rgba(0, 148, 248, 0.28), transparent 60%),
+    linear-gradient(160deg, #0f2233 0%, #16324a 55%, #0f2233 100%);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  padding: 56px clamp(32px, 6vw, 88px);
+}
+.auth-brand__inner {
+  position: relative;
+  z-index: 1;
+  max-width: 460px;
+  animation: auth-in 0.6s ease both;
+}
+.auth-brand__logo {
+  width: 168px;
+  height: auto;
+  background: #fff;
+  border-radius: 16px;
+  padding: 12px 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.auth-brand__kicker {
+  margin-top: 40px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #7cc4ff;
+}
+.auth-brand__kicker::after {
+  content: '';
+  display: block;
+  width: 56px;
+  height: 3px;
+  border-radius: 3px;
+  margin-top: 12px;
+  background: linear-gradient(90deg, #0094f8, #0a6cd0);
+}
+.auth-brand__title {
+  margin: 20px 0 16px;
+  font-size: clamp(36px, 4.4vw, 56px);
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+.auth-brand__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.78);
+}
+/* Anillos azules de la marca, animados despacio */
+.auth-brand__ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 148, 248, 0.35);
+  animation: auth-spin 40s linear infinite;
+}
+.auth-brand__ring--1 {
+  width: 520px;
+  height: 520px;
+  right: -220px;
+  bottom: -200px;
+  border-top-color: rgba(0, 148, 248, 0.9);
+}
+.auth-brand__ring--2 {
+  width: 320px;
+  height: 320px;
+  right: -110px;
+  bottom: -90px;
+  border-left-color: rgba(124, 196, 255, 0.9);
+  animation-duration: 28s;
+  animation-direction: reverse;
+}
+
+/* Lado del formulario (derecha), con el fondo de vidrio del cotizador */
+.auth-form-side {
+  display: grid;
+  place-items: center;
+  padding: 32px 16px;
+  border-radius: 0;
+  margin: 0;
+}
+.auth-card {
+  position: relative;
+  width: min(420px, 100%);
+  display: grid;
+  gap: 14px;
+  padding: 32px 28px 26px;
+  border-radius: 28px;
+  background: var(--glass-bg-strong, rgba(255, 255, 255, 0.78));
+  border: 1px solid var(--glass-line, rgba(255, 255, 255, 0.8));
+  box-shadow: 0 24px 60px rgba(15, 34, 51, 0.16);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  animation: auth-in 0.5s ease both;
+}
+.auth-card h2 {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.4px;
+}
+/* Logo en círculo blanco (el archivo trae fondo blanco): igual que en la barra superior */
+.auth-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.6),
+    0 8px 20px rgba(15, 34, 51, 0.12);
+}
+.auth-mark img {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+.auth-mark--lg {
+  width: 72px;
+  height: 72px;
+  animation: auth-pulse 1.4s ease-in-out infinite;
+}
+.auth-mark--lg img {
+  width: 60px;
+  height: 60px;
+}
+.auth-card__icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(140deg, #0094f8, #0a6cd0);
+  box-shadow: 0 8px 20px rgba(10, 108, 208, 0.35);
+}
+.auth-card__sub {
+  margin: -6px 0 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.auth-card__foot {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.auth-field {
+  display: grid;
+  gap: 6px;
+}
+.auth-field > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.auth-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border-control);
+  background: #fff;
+  color: var(--ink-muted);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.auth-input:hover {
+  border-color: var(--action);
+}
+.auth-input:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 4px rgba(0, 148, 248, 0.16);
+}
+/* El foco se marca en el recuadro completo (.auth-input), no en el campo de adentro */
+.auth-input input:focus,
+.auth-input input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.auth-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+.auth-input .auth-eye {
+  border: 0;
+  background: transparent;
+  min-height: 0;
+  border-radius: 8px;
+  padding: 4px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.auth-input .auth-eye:hover {
+  color: var(--action);
+  background: var(--surface-tint);
+}
+.auth-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  background: var(--status-lost-bg);
+  color: var(--status-lost-ink);
+}
+.auth-submit {
+  min-height: 48px;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  font-size: 15px;
+  margin-top: 4px;
+  background: linear-gradient(140deg, #0094f8, #0a6cd0);
+  border: 0;
+  box-shadow: 0 10px 24px rgba(10, 108, 208, 0.3);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.auth-card .auth-link {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  min-height: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--action);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Pantalla de carga / error de conexión */
+.auth-splash {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: var(--surface-page);
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+}
+
+/* Menú del usuario (barra superior) */
+.user-menu {
+  position: relative;
+}
+/* El avatar es un botón: conserva su forma redonda frente a los estilos generales de botón */
+.user-menu .avatar {
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 2px solid var(--panel-3);
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: box-shadow 0.15s;
+}
+.user-menu .avatar:hover,
+.user-menu .avatar[aria-expanded='true'] {
+  box-shadow: 0 0 0 4px rgba(0, 148, 248, 0.2);
+  background: var(--accent);
+}
+.user-menu__pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 60;
+  width: 260px;
+  padding: 8px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 18px 48px rgba(15, 34, 51, 0.18);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  animation: auth-in 0.16s ease-out;
+}
+.user-menu__who {
+  padding: 10px 12px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 6px;
+}
+.user-menu__name {
+  font-weight: 700;
+  color: var(--ink);
+}
+.user-menu__email {
+  font-size: 12px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.user-menu__role {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 2px 10px;
+  border-radius: var(--pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--surface-tint);
+  color: var(--action);
+}
+.user-menu .user-menu__item {
+  width: 100%;
+  min-height: 0;
+  font-weight: 500;
+  justify-content: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.user-menu .user-menu__item:hover,
+.user-menu .user-menu__item:focus-visible {
+  background: var(--surface-tint);
+  outline: none;
+}
+.user-menu .user-menu__item--danger {
+  color: var(--status-lost-ink);
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 34, 51, 0.38);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+@keyframes auth-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes auth-pulse {
+  50% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+}
+
+@media (max-width: 860px) {
+  .auth-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .auth-brand {
+    padding: 32px 24px;
+  }
+  .auth-brand__kicker,
+  .auth-brand__text {
+    display: none;
+  }
+  .auth-brand__title {
+    font-size: 30px;
+    margin: 16px 0 0;
+  }
+  .auth-brand__logo {
+    width: 128px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-brand__inner,
+  .auth-card,
+  .auth-brand__ring,
+  .auth-mark--lg,
+  .user-menu__pop {
+    animation: none;
+  }
+}

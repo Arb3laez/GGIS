@@ -34,6 +34,25 @@ const envSchema = z.object({
   OFFERS_DIR: z.string().optional(),
   EXCHANGE_RATE_TTL_MIN: z.coerce.number().min(1).default(60),
   MAX_UPLOAD_MB: z.coerce.number().min(1).max(50).default(10),
+  // Acceso: administrador inicial (solo se usa si todavía no hay usuarios) y sesión.
+  ADMIN_EMAIL: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email()
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
+  ADMIN_PASSWORD: z.string().optional(),
+  SESSION_HOURS: z.coerce
+    .number()
+    .min(1)
+    .max(24 * 30)
+    .default(12),
+  // true solo cuando el cotizador se sirve por HTTPS (la cookie de sesión viaja solo cifrada).
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 export type AppConfig = ReturnType<typeof loadConfig>;
@@ -80,5 +99,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     offersDir: e.OFFERS_DIR?.trim() ? path.resolve(e.OFFERS_DIR.trim()) : undefined,
     exchangeRateTtlMs: e.EXCHANGE_RATE_TTL_MIN * 60_000,
     maxUploadBytes: e.MAX_UPLOAD_MB * 1024 * 1024,
+    auth: {
+      adminEmail: e.ADMIN_EMAIL,
+      adminPassword: e.ADMIN_PASSWORD || undefined,
+      sessionHours: e.SESSION_HOURS,
+      secureCookie: e.COOKIE_SECURE,
+    },
   };
 }

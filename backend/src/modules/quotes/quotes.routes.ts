@@ -8,6 +8,8 @@ import {
   statusChangeSchema,
 } from '@ggis/domain';
 import { validate } from '../../lib/validate';
+import { actorOf } from '../activity/activity.routes';
+import type { ActivityService } from '../activity/activity.service';
 import type { QuotesService } from './quotes.service';
 import type { SettingsService } from '../settings/settings.service';
 import { buildCostAnalysisWorkbook } from '../reports/cost-analysis';
@@ -21,7 +23,11 @@ const listQuery = z.object({
 
 const updateBody = z.object({ version: z.number().int().min(1), quote: quoteDraftSchema });
 
-export function quotesRouter(quotes: QuotesService, settings: SettingsService): Router {
+export function quotesRouter(
+  quotes: QuotesService,
+  settings: SettingsService,
+  activity: ActivityService,
+): Router {
   const r = Router();
 
   r.get('/', (req, res) => {
@@ -38,7 +44,9 @@ export function quotesRouter(quotes: QuotesService, settings: SettingsService): 
 
   r.post('/', (req, res) => {
     const draft = validate(quoteDraftSchema, req.body);
-    res.status(201).json(quotes.create(draft));
+    const created = quotes.create(draft);
+    activity.recordQuote('quote_created', 'creó la cotización', actorOf(res), created);
+    res.status(201).json(created);
   });
 
   r.get('/:id', (req, res) => {
@@ -47,23 +55,48 @@ export function quotesRouter(quotes: QuotesService, settings: SettingsService): 
 
   r.put('/:id', (req, res) => {
     const body = validate(updateBody, req.body);
-    res.json(quotes.update(req.params.id, body.quote, body.version));
+    const before = quotes.get(req.params.id);
+    const after = quotes.update(req.params.id, body.quote, body.version);
+    activity.recordChanges(before, after, actorOf(res));
+    res.json(after);
   });
 
   r.patch('/:id/status', (req, res) => {
-    res.json(quotes.changeStatus(req.params.id, validate(statusChangeSchema, req.body)));
+    const change = validate(statusChangeSchema, req.body);
+    const before = quotes.get(req.params.id);
+    const after = quotes.changeStatus(req.params.id, change);
+    activity.recordChanges(before, after, actorOf(res));
+    res.json(after);
   });
 
   r.post('/:id/duplicate', (req, res) => {
-    res.status(201).json(quotes.duplicate(req.params.id));
+    const source = quotes.get(req.params.id);
+    const copy = quotes.duplicate(req.params.id);
+    activity.recordQuote(
+      'quote_duplicated',
+      `duplicó la ${source.number} como esta cotización`,
+      actorOf(res),
+      copy,
+    );
+    res.status(201).json(copy);
   });
 
   r.post('/:id/supersede', (req, res) => {
-    res.status(201).json(quotes.supersede(req.params.id));
+    const old = quotes.get(req.params.id);
+    const next = quotes.supersede(req.params.id);
+    activity.recordQuote(
+      'quote_superseded',
+      `sustituyó la ${old.number} con esta cotización`,
+      actorOf(res),
+      next,
+    );
+    res.status(201).json(next);
   });
 
   r.delete('/:id', (req, res) => {
+    const gone = quotes.get(req.params.id);
     quotes.remove(req.params.id);
+    activity.recordQuote('quote_deleted', 'eliminó la cotización', actorOf(res), gone);
     res.status(204).end();
   });
 

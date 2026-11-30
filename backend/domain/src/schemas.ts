@@ -4,6 +4,8 @@ import {
   COMPLEXITIES,
   CURRENCIES,
   LOSS_REASONS,
+  CLIENT_ACTIVITY_TYPES,
+  MIN_PASSWORD_LENGTH,
   PAYMENT_MODES,
   PRICING_METHODS,
   QUOTE_STATUSES,
@@ -279,6 +281,11 @@ export const clientResearchSchema = z.object({
     )
     .max(12)
     .default([]),
+  /** Imágenes propias subidas desde el PC (adjuntos de la cotización), para usar en la oferta. */
+  uploads: z
+    .array(z.object({ attachmentId: z.string().uuid(), fileName: text(200) }))
+    .max(24)
+    .default([]),
   /** Mapa de Google Maps de la ubicación (adjunto de la cotización); null = sin mapa. */
   mapImage: z.string().uuid().nullable().default(null),
 });
@@ -502,3 +509,27 @@ export type StatusChange = z.infer<typeof statusChangeSchema>;
 export type CatalogEntry = z.infer<typeof catalogEntrySchema>;
 export type ImportedRow = z.infer<typeof importedRowSchema>;
 export type CompanyProfile = z.infer<typeof companyProfileSchema>;
+
+/* ------------------------------------------------------------------ Acceso */
+export const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Escribe un correo válido.').max(200),
+  password: z.string().min(1, 'Escribe la contraseña.').max(200),
+});
+export type LoginRequest = z.infer<typeof loginSchema>;
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Escribe tu contraseña actual.').max(200),
+  newPassword: z
+    .string()
+    .min(MIN_PASSWORD_LENGTH, `La contraseña nueva debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`)
+    .max(200),
+});
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
+
+/* ------------------------------------------------------------------ Historial */
+export const clientActivitySchema = z.object({ type: z.enum(CLIENT_ACTIVITY_TYPES) });
+export const markReadSchema = z.union([
+  z.object({ all: z.literal(true) }),
+  z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }),
+]);
+export type MarkReadRequest = z.infer<typeof markReadSchema>;

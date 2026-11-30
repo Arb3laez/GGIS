@@ -1,62 +1,55 @@
+import { z } from 'zod';
 import {
-  DEFAULT_BENEFITS_FACTOR,
   DEFAULT_CLOSURE_CATEGORIES,
   type BusinessUnit,
   type Complexity,
+  type LossReason,
   type PaymentMode,
   type QuoteStatus,
   type Solution,
 } from '../constants';
-import { createEmptyDraft, newRowId } from '../factories';
-import { computeQuote } from '../pricing/engine';
+import { createEmptyDraft, defaultStaff, newRowId } from '../factories';
 import { quoteDraftSchema, type QuoteDraft } from '../schemas';
 
 /**
- * REEMPLAZO TEMPORAL. El archivo original nunca se subió al repositorio (lo ignoraba la regla
- * `legacy/` del .gitignore). Cuando llegue el de Diego, borrar este y usar el suyo.
- *
- * Convierte el respaldo del cotizador de un solo archivo (v40–v68):
- *   { version: 1, fecha, index: [{ id, ... }], quotes: { "OT-0001": { quoteId, ... } } }
- * Los nombres de campos y las fórmulas siguen `pricing/legacy-reference.test-helper.ts`.
+ * Migración desde el cotizador de un solo archivo (v40–v68). Recibe el respaldo que genera
+ * "Exportar todas (respaldo)" ({ version, fecha, index, quotes }) y lo convierte al modelo actual.
+ * Todo campo ausente toma el valor por defecto; nada del respaldo se ejecuta ni se interpreta.
  */
-
-export interface LegacyImportedQuote {
-  draft: QuoteDraft;
-  legacyNumber: string;
-  attachments: Array<{ fileName: string; dataUrl: string }>;
-}
 
 type Raw = Record<string, unknown>;
 
-const isObject = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
+export interface LegacyAttachment {
+  fileName: string;
+  /** data URL (data:<mime>;base64,...) tal como lo guardaba la versión anterior. */
+  dataUrl: string;
+}
 
-/** Respaldo de la v68: trae `quotes` (objeto o lista) y no es el formato nuevo. */
-export function isLegacyBackup(data: unknown): boolean {
-  if (!isObject(data) || data.format === 'ggis-cotizador') return false;
-  return isObject(data.quotes) || (Array.isArray(data.quotes) && Array.isArray(data.index));
+export interface LegacyQuote {
+  legacyNumber: string;
+  draft: QuoteDraft;
+  attachments: LegacyAttachment[];
+}
+
+export interface LegacyImport {
+  quotes: LegacyQuote[];
+  warnings: string[];
 }
 
 const STATUS: Record<string, QuoteStatus> = {
-  enviada: 'sent',
-  'en negociación': 'negotiating',
-  'en negociacion': 'negotiating',
-  aprobada: 'won',
-  adjudicada: 'won',
-  rechazada: 'lost',
-  perdida: 'lost',
-  reemplazada: 'replaced',
-  sustituida: 'replaced',
+  Enviada: 'sent',
+  'En negociación': 'negotiating',
+  Aprobada: 'won',
+  Rechazada: 'lost',
+  Reemplazada: 'replaced',
 };
-
 const UNIT: Record<string, BusinessUnit> = {
-  cctv: 'cctv',
-  incendios: 'fire',
-  'control acceso': 'access_control',
-  'control de acceso': 'access_control',
-  antihurto: 'anti_theft',
-  solt: 'solt',
+  CCTV: 'cctv',
+  Incendios: 'fire',
+  'Control acceso': 'access_control',
+  Antihurto: 'anti_theft',
+  SOLT: 'solt',
 };
-
 const SOLUTION: Record<string, Solution> = {
   cctv: 'cctv',
   incendios_deteccion: 'fire_detection',
@@ -66,229 +59,223 @@ const SOLUTION: Record<string, Solution> = {
   solt: 'solt',
   custom: 'custom',
 };
-
-const UNIT_FROM_SOLUTION: Partial<Record<Solution, BusinessUnit>> = {
-  cctv: 'cctv',
-  fire_detection: 'fire',
-  fire_suppression: 'fire',
-  access_control: 'access_control',
-  anti_theft: 'anti_theft',
-  solt: 'solt',
+const LOSS: Record<string, LossReason> = {
+  Precio: 'price',
+  'Tiempo de entrega': 'delivery_time',
+  Competencia: 'competition',
+  'Presupuesto del cliente': 'client_budget',
+  'Proyecto cancelado': 'project_cancelled',
+  'Sin respuesta': 'no_response',
+  Otro: 'other',
 };
-
+const PAYMENT: Record<string, PaymentMode> = {
+  Anticipado: 'prepaid',
+  'Anticipo + saldo': 'advance_balance',
+  'Anticipo + financiación': 'advance_financing',
+  'Contado contra entrega': 'cash_on_delivery',
+  Crédito: 'credit',
+};
 const COMPLEXITY: Record<string, Complexity> = { baja: 'low', media: 'medium', alta: 'high' };
 
-const PAYMENT: Record<string, PaymentMode> = {
-  anticipado: 'prepaid',
-  'anticipo + saldo': 'advance_balance',
-  'anticipo + financiación': 'advance_financing',
-  'anticipo + financiacion': 'advance_financing',
-  'contado contra entrega': 'cash_on_delivery',
-  crédito: 'credit',
-  credito: 'credit',
+const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+const arr = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter(isObj) : []);
+const str = (v: unknown, max = 10_000): string =>
+  v === null || v === undefined ? '' : String(v).slice(0, max);
+/**
+ * Número con la MISMA semántica de la v68 (`Number(x) || 0`): vacío, ausente o inválido → 0.
+ * Así los totales migrados coinciden exactamente con los que muestra la versión anterior.
+ */
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const nonNeg = (v: unknown) => Math.max(0, num(v));
+/** Texto: si la clave existe se respeta (aunque esté vacía); si no existe, se usa el valor por defecto. */
+const textOr = (s: Raw, key: string, fallback: string, max = 10_000): string =>
+  key in s ? str(s[key], max) : fallback;
+const bool = (v: unknown) => v === true || v === 'true';
+const isoDate = (v: unknown): string | null => {
+  const s = str(v).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+};
+const email = (v: unknown) => {
+  const s = str(v, 200).trim();
+  return z.string().email().safeParse(s).success ? s : '';
 };
 
-const key = (v: unknown) => String(v ?? '').trim().toLowerCase();
-const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
-const isoDate = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : null);
-
-/** Número de la v68 (a veces guardado como texto o vacío). */
-function num(v: unknown, fallback = 0, min = 0, max = Number.MAX_SAFE_INTEGER): number {
-  const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(',', '.'));
-  if (!Number.isFinite(n) || String(v ?? '').trim() === '') return fallback;
-  return Math.min(Math.max(n, min), max);
-}
-
-/**
- * Porcentaje de la v68: si el campo existe pero está vacío vale 0 (así lo calculaba la v68,
- * `Number(x) || 0`); el valor predeterminado solo aplica cuando el campo no existe.
- */
-function pctOf(v: unknown, fallback: number, max = 1000): number {
-  return v === undefined || v === null ? fallback : num(v, 0, 0, max);
-}
-
-/** Primer correo válido del texto ("a@x.com; b@x.com", "Nombre <a@x.com>", "N/A"). */
-function firstEmail(v: unknown): { email: string; extra: string[] } {
-  const found = String(v ?? '').match(/[^\s<>;,]+@[^\s<>;,]+\.[^\s<>;,]+/g) ?? [];
-  return { email: found[0] ?? '', extra: found.slice(1) };
-}
-
-function convertQuote(number: string, q: Raw, warnings: string[]): LegacyImportedQuote {
-  const warn = (msg: string) => warnings.push(`${number}: ${msg}`);
-  const d = createEmptyDraft();
-
-  const estado = key(q.estado);
-  d.status = STATUS[estado] ?? 'sent';
-  if (estado && !STATUS[estado]) warn(`estado "${String(q.estado)}" desconocido; se importó como Enviada.`);
-  d.nextFollowUp = isoDate(q.proximoSeguimiento);
-
-  d.solution = SOLUTION[key(q.solution)] ?? null;
-  d.businessUnit = UNIT[key(q.unidadNegocio)] ?? (d.solution ? (UNIT_FROM_SOLUTION[d.solution] ?? null) : null);
-  d.complexity = COMPLEXITY[key(q.complejidad)] ?? 'medium';
-
-  const { email, extra } = firstEmail(q.contactEmail);
-  const rawEmail = str(q.contactEmail, 300);
-  const contactBase = str(q.contactName, 200);
-  d.client = {
-    ...d.client,
-    name: str(q.clientName, 200),
-    project: str(q.projectName, 300),
-    contact: contactBase,
-    email,
-    city: str(q.city, 120) || d.client.city,
-  };
-  if (extra.length) warn(`tenía varios correos; se guardó ${email} (los otros: ${extra.join(', ')}).`);
-  else if (rawEmail && !email && key(rawEmail) !== 'n/a') warn(`el correo "${rawEmail}" no es válido; la cotización quedó sin correo.`);
-
-  d.issueDate = isoDate(q.quoteDate) ?? d.issueDate;
-  d.validDays = Math.round(num(q.validDays, d.validDays, 1, 365));
-  d.exchangeRate = num(q.trm, 0) > 0 ? num(q.trm) : d.exchangeRate;
-  d.importCostPct = num(q.nacPct, d.importCostPct, 0, 1000);
-
-  d.items = (Array.isArray(q.items) ? q.items : []).filter(isObject).map((i) => {
-    const desc = String(i.desc ?? '').trim();
-    if (desc.length > 500) warn(`la descripción de un ítem tenía ${desc.length} caracteres; se recortó a 500.`);
-    const override = num(i.ventaOverride, 0);
-    return {
-      id: str(i.id, 64) || newRowId(),
-      description: desc.slice(0, 500),
-      unit: str(i.unit, 20),
-      quantity: num(i.qty),
-      currency: key(i.currency) === 'usd' ? ('USD' as const) : ('COP' as const),
-      unitPrice: num(i.price),
-      applyImportCost: !!i.nacIncluded,
-      supplierVatIncluded: !!i.ivaIncluded,
-      laborPct: num(i.moPct, 0, 0, 1000),
-      carriesFixedLabor: !!i.moDirect,
-      complexity: COMPLEXITY[key(i.complejidadItem)] ?? 'medium',
-      salePriceOverride: override > 0 ? override : null,
-      pipeLengthM: null,
-      pipePricePerTube: false,
-      notes: '',
-    };
-  });
-
-  d.staff = (Array.isArray(q.staff) ? q.staff : []).filter(isObject).map((s) => ({
-    id: str(s.id, 64) || newRowId(),
-    role: str(s.role, 200),
-    quantity: 1,
-    monthlySalary: num(s.salario),
-    benefitsFactor: num(s.factor, DEFAULT_BENEFITS_FACTOR, 0, 5),
-    transportAllowance: !!s.auxTransporte,
-    days: num(s.dias),
-    hasOvertime: !!s.tieneExtra,
-    overtime: {
-      extraDay: num(s.hExtraDiurna),
-      extraNight: num(s.hExtraNocturna),
-      nightSurcharge: num(s.hRecargoNocturno),
-      holidayDay: num(s.hDomDiurna),
-      holidayNight: num(s.hDomNocturna),
-      holidayExtraDay: num(s.hDomExtraDiurna),
-      holidayExtraNight: num(s.hDomExtraNocturna),
-    },
+function mapDraft(s: Raw): QuoteDraft {
+  const base = createEmptyDraft();
+  const status = STATUS[str(s.estado)] ?? 'sent';
+  const unit = UNIT[str(s.unidadNegocio)] ?? null;
+  const categories = arr(s.bitacoraCategorias).map((c) => ({
+    id: str(c.id, 64) || newRowId(),
+    name: str(c.nombre, 120),
   }));
 
-  const lines = (v: unknown) =>
-    (Array.isArray(v) ? v : []).filter(isObject).map((l) => ({
-      id: str(l.id, 64) || newRowId(),
-      concept: str(l.concepto, 200),
-      quantity: num(l.qty),
-      unitPrice: num(l.price),
-    }));
-  d.laborActivities = lines(q.moExtra);
-  d.otherCosts = lines(q.otros);
-  // La v68 cobraba el personal y los otros costos aunque ningún ítem tuviera cantidad; el
-  // cotizador nuevo solo factura ítems con descripción y cantidad.
-  if (!d.items.some((i) => i.description.trim() && i.quantity > 0) && computeQuote(d).totals.directCost > 0)
-    warn('no tiene ítems con descripción y cantidad, así que su total queda en $0. Revisa los ítems.');
-
-  const method = key(q.method);
-  if (method && method !== 'simple' && method !== 'aiu')
-    warn(`método "${String(q.method)}" retirado; se convirtió a AIU. Revisa el precio.`);
-  const p = d.pricing;
-  d.pricing = {
-    method: method === 'simple' ? 'simple' : method ? 'aiu' : p.method,
-    marginPct: pctOf(q.marginPct, p.marginPct, 95),
-    policiesPct: pctOf(q.polizasPct, p.policiesPct),
-    taxesPct: pctOf(q.impuestosPct, p.taxesPct),
-    financingPct: pctOf(q.financiamientoPct, p.financingPct),
-    contingencyPct: pctOf(q.otrosPct, p.contingencyPct),
-    adminPct: pctOf(q.adminCostPct, p.adminPct),
-    vatPct: pctOf(q.ivaPctSimple, p.vatPct),
-    aiu: {
-      adminPct: pctOf(q.adminPct, p.aiu.adminPct),
-      contingencyPct: pctOf(q.impPct, p.aiu.contingencyPct),
-      profitPct: pctOf(q.utilPct, p.aiu.profitPct),
-      vatOnProfitPct: pctOf(q.ivaPctAiu, p.aiu.vatOnProfitPct),
+  const draft: QuoteDraft = {
+    ...base,
+    status,
+    lossReason: status === 'lost' ? (LOSS[str(s.motivoPerdida)] ?? null) : null,
+    nextFollowUp: isoDate(s.proximoSeguimiento),
+    client: {
+      name: str(s.clientName, 200),
+      project: str(s.projectName, 300),
+      contact: str(s.contactName, 200),
+      phone: '',
+      phone2: '',
+      identification: '',
+      email: email(s.contactEmail),
+      city: textOr(s, 'city', base.client.city, 120),
+    },
+    businessUnit: unit,
+    complexity: COMPLEXITY[str(s.complejidad)] ?? base.complexity,
+    solution: SOLUTION[str(s.solution)] ?? null,
+    issueDate: isoDate(s.quoteDate) ?? base.issueDate,
+    validDays: Math.min(365, Math.max(1, Math.round(num(s.validDays) || 30))),
+    exchangeRate: num(s.trm) > 0 ? num(s.trm) : base.exchangeRate,
+    importCostPct: nonNeg(s.nacPct),
+    items: arr(s.items).map((r) => {
+      const override = num(r.ventaOverride);
+      return {
+        id: str(r.id, 64) || newRowId(),
+        description: str(r.desc, 500),
+        unit: str(r.unit, 20),
+        quantity: nonNeg(r.qty),
+        currency: r.currency === 'USD' ? ('USD' as const) : ('COP' as const),
+        unitPrice: nonNeg(r.price),
+        applyImportCost: bool(r.nacIncluded),
+        supplierVatIncluded: bool(r.ivaIncluded),
+        laborPct: nonNeg(r.moPct),
+        carriesFixedLabor: bool(r.moDirect),
+        complexity: COMPLEXITY[str(r.complejidadItem)] ?? 'medium',
+        salePriceOverride: override > 0 ? override : null,
+        pipeLengthM: null,
+        // La v68 cotizaba la tubería siempre por ML (el precio por tubo llegó después).
+        pipePricePerTube: false,
+        notes: '',
+      };
+    }),
+    staff:
+      (Array.isArray(s.staff) ? arr(s.staff) : null)?.map((r) => ({
+        id: str(r.id, 64) || newRowId(),
+        role: str(r.role, 200),
+        quantity: Math.max(1, Math.floor(nonNeg(r.cantidad))),
+        monthlySalary: nonNeg(r.salario),
+        benefitsFactor: Math.min(5, nonNeg(r.factor)),
+        transportAllowance: bool(r.auxTransporte),
+        days: nonNeg(r.dias),
+        hasOvertime: bool(r.tieneExtra),
+        overtime: {
+          extraDay: nonNeg(r.hExtraDiurna),
+          extraNight: nonNeg(r.hExtraNocturna),
+          nightSurcharge: nonNeg(r.hRecargoNocturno),
+          holidayDay: nonNeg(r.hDomDiurna),
+          holidayNight: nonNeg(r.hDomNocturna),
+          holidayExtraDay: nonNeg(r.hDomExtraDiurna),
+          holidayExtraNight: nonNeg(r.hDomExtraNocturna),
+        },
+      })) ?? defaultStaff(),
+    laborActivities: arr(s.moExtra).map((r) => ({
+      id: str(r.id, 64) || newRowId(),
+      concept: str(r.concepto, 200),
+      quantity: nonNeg(r.qty),
+      unitPrice: nonNeg(r.price),
+    })),
+    otherCosts: arr(s.otros).map((r) => ({
+      id: str(r.id, 64) || newRowId(),
+      concept: str(r.concepto, 200),
+      quantity: nonNeg(r.qty),
+      unitPrice: nonNeg(r.price),
+    })),
+    pricing: {
+      method: s.method === 'aiu' ? 'aiu' : 'simple',
+      marginPct: Math.min(95, nonNeg(s.marginPct)),
+      policiesPct: nonNeg(s.polizasPct),
+      taxesPct: nonNeg(s.impuestosPct),
+      financingPct: nonNeg(s.financiamientoPct),
+      contingencyPct: nonNeg(s.otrosPct),
+      adminPct: nonNeg(s.adminCostPct),
+      vatPct: nonNeg(s.ivaPctSimple),
+      aiu: {
+        adminPct: nonNeg(s.adminPct),
+        contingencyPct: nonNeg(s.impPct),
+        profitPct: nonNeg(s.utilPct),
+        vatOnProfitPct: nonNeg(s.ivaPctAiu),
+      },
+    },
+    terms: {
+      deliveryNational: textOr(s, 'entregaNacional', base.terms.deliveryNational, 200),
+      deliveryImport: textOr(s, 'entregaImportacion', base.terms.deliveryImport, 200),
+      installationTime: textOr(s, 'tiempoInstalacion', base.terms.installationTime, 200),
+      paymentMode: PAYMENT[str(s.condPago)] ?? base.terms.paymentMode,
+      financingDays: Math.min(720, Math.round(nonNeg(s.diasFinanciacion))),
+      advancePct: nonNeg(s.pagoAnticipo),
+      progressPct: nonNeg(s.pagoAvance),
+      onDeliveryPct: nonNeg(s.pagoEntrega),
+      paymentPlan: [],
+      paymentNote: '',
+      scope: textOr(s, 'txtAlcance', base.terms.scope),
+      warranty: textOr(s, 'txtGarantia', base.terms.warranty, 5000),
+      exclusions: textOr(s, 'txtExclusiones', base.terms.exclusions, 5000),
+      generalConditions: textOr(s, 'txtGenerales', base.terms.generalConditions, 5000),
+    },
+    closure: {
+      categories: categories.length ? categories : DEFAULT_CLOSURE_CATEGORIES.map((c) => ({ ...c })),
+      entries: arr(s.bitacoraCostos).map((r) => ({
+        id: str(r.id, 64) || newRowId(),
+        date: isoDate(r.fecha) ?? '',
+        concept: str(r.concepto, 300),
+        amount: num(r.valor),
+        categoryId: str(r.categoria, 64) || 'materiales',
+      })),
+      lineActuals: {},
+      actualSale: num(s.realVenta) > 0 ? num(s.realVenta) : null,
+      closedOn: isoDate(s.realFecha),
+      notes: str(s.realNotas, 5000),
+      legacyActualCost: num(s.realCosto) > 0 ? num(s.realCosto) : null,
     },
   };
-
-  const t = d.terms;
-  const pago = key(q.condPago);
-  if (pago && !PAYMENT[pago]) warn(`forma de pago "${String(q.condPago)}" desconocida; se dejó la predeterminada.`);
-  d.terms = {
-    deliveryNational: str(q.entregaNacional, 200) || t.deliveryNational,
-    deliveryImport: str(q.entregaImportacion, 200) || t.deliveryImport,
-    installationTime: str(q.tiempoInstalacion, 200) || t.installationTime,
-    paymentMode: PAYMENT[pago] ?? t.paymentMode,
-    financingDays: Math.round(num(q.diasFinanciacion, t.financingDays, 0, 720)),
-    advancePct: num(q.pagoAnticipo, 0, 0, 1000),
-    progressPct: num(q.pagoAvance, 0, 0, 1000),
-    onDeliveryPct: num(q.pagoEntrega, 0, 0, 1000),
-    scope: str(q.txtAlcance, 10_000) || t.scope,
-    warranty: str(q.txtGarantia, 5_000) || t.warranty,
-    exclusions: str(q.txtExclusiones, 5_000) || t.exclusions,
-    generalConditions: str(q.txtGenerales, 5_000) || t.generalConditions,
-    paymentPlan: [],
-    paymentNote: '',
-  };
-
-  const cats = (Array.isArray(q.bitacoraCategorias) ? q.bitacoraCategorias : [])
-    .filter(isObject)
-    .map((c) => ({ id: str(c.id, 64), name: str(c.nombre, 120) }))
-    .filter((c) => c.id && c.name);
-  const categories = cats.length ? cats : DEFAULT_CLOSURE_CATEGORIES.map((c) => ({ ...c }));
-  const entries = (Array.isArray(q.bitacoraCostos) ? q.bitacoraCostos : []).filter(isObject).map((e) => ({
-    id: str(e.id, 64) || newRowId(),
-    date: isoDate(e.fecha ?? e.date) ?? '',
-    concept: str(e.concepto ?? e.concept, 300),
-    amount: num(e.monto ?? e.valor ?? e.amount, 0, -Number.MAX_SAFE_INTEGER),
-    categoryId: str(e.categoria ?? e.categoryId, 64) || categories[0]!.id,
-  }));
-  d.closure = {
-    ...d.closure,
-    categories,
-    entries,
-    actualSale: num(q.realVenta) > 0 ? num(q.realVenta) : null,
-    closedOn: isoDate(q.realFecha),
-    notes: str(q.realNotas, 5_000),
-    legacyActualCost: num(q.realCosto) > 0 ? num(q.realCosto) : null,
-  };
-
-  const attachments = (Array.isArray(q.attachments) ? q.attachments : [])
-    .filter(isObject)
-    .map((a) => ({ fileName: str(a.name ?? a.fileName, 200) || 'adjunto', dataUrl: String(a.data ?? a.dataUrl ?? '') }))
-    .filter((a) => a.dataUrl.startsWith('data:'));
-
-  return { draft: quoteDraftSchema.parse(d), legacyNumber: number, attachments };
+  // Entradas de bitácora que apuntan a una categoría inexistente se pasan a la primera.
+  const catIds = new Set(draft.closure.categories.map((c) => c.id));
+  const firstCat = draft.closure.categories[0]!.id;
+  draft.closure.entries = draft.closure.entries.map((e) =>
+    catIds.has(e.categoryId) ? e : { ...e, categoryId: firstCat },
+  );
+  return draft;
 }
 
-export function fromLegacyBackup(data: unknown): { quotes: LegacyImportedQuote[]; warnings: string[] } {
+export function isLegacyBackup(data: unknown): boolean {
+  return isObj(data) && Array.isArray(data.index) && isObj(data.quotes);
+}
+
+export function fromLegacyBackup(data: unknown): LegacyImport {
   const warnings: string[] = [];
-  const raw = isObject(data) ? data.quotes : undefined;
-  const list: Raw[] = (Array.isArray(raw) ? raw : isObject(raw) ? Object.values(raw) : []).filter(isObject);
-  const quotes: LegacyImportedQuote[] = [];
-  for (const q of list) {
-    const number = str(q.quoteId, 40);
-    if (!number) {
-      warnings.push('Una cotización sin número OT se omitió.');
+  if (!isLegacyBackup(data))
+    throw new Error('El archivo no es un respaldo del cotizador (faltan "index" y "quotes").');
+  const backup = data as { index: Raw[]; quotes: Raw };
+  const quotes: LegacyQuote[] = [];
+
+  for (const entry of backup.index.filter(isObj)) {
+    const legacyNumber = str(entry.id, 40);
+    const raw = backup.quotes[legacyNumber];
+    if (!isObj(raw)) {
+      warnings.push(`${legacyNumber}: no tiene datos en el respaldo, se omitió.`);
       continue;
     }
-    try {
-      quotes.push(convertQuote(number, q, warnings));
-    } catch (err) {
-      warnings.push(`${number}: no se pudo convertir y se omitió (${(err as Error).message.slice(0, 200)}).`);
+    // Los estados rápidos del listado podían quedar más actualizados que la cotización.
+    const merged: Raw = { ...raw, estado: raw.estado ?? entry.estado };
+    const draft = mapDraft(merged);
+    const parsed = quoteDraftSchema.safeParse(draft);
+    if (!parsed.success) {
+      warnings.push(
+        `${legacyNumber}: datos inválidos (${parsed.error.issues[0]?.message ?? 'formato'}), se omitió.`,
+      );
+      continue;
     }
+    const attachments = arr(raw.attachments)
+      .map((a) => ({ fileName: str(a.name, 200) || 'adjunto', dataUrl: str(a.data, 50_000_000) }))
+      .filter((a) => a.dataUrl.startsWith('data:'));
+    quotes.push({ legacyNumber, draft: parsed.data, attachments });
   }
   return { quotes, warnings };
 }

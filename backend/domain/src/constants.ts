@@ -133,6 +133,17 @@ export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
   corrective: 'Mantenimiento correctivo',
   supply_only: 'Solo suministro',
 };
+/**
+ * Servicios que se ofrecen al elegir. «Suministro» (supply) se retiró porque repetía «Solo
+ * suministro»; sigue siendo válido para que las cotizaciones antiguas que lo tienen se abran igual.
+ */
+export const SELECTABLE_SERVICE_TYPES: readonly ServiceType[] = SERVICE_TYPES.filter((t) => t !== 'supply');
+/** Opciones de servicio para un selector: las vigentes y, si ya está puesto, el valor retirado. */
+export function serviceTypeChoices(current?: ServiceType | '' | null): ServiceType[] {
+  return current && !SELECTABLE_SERVICE_TYPES.includes(current)
+    ? [current, ...SELECTABLE_SERVICE_TYPES]
+    : [...SELECTABLE_SERVICE_TYPES];
+}
 /** Complejidad que se sugiere al elegir la unidad de negocio. */
 export const DEFAULT_COMPLEXITY_BY_UNIT: Record<BusinessUnit, Complexity> = {
   fire: 'high',
@@ -197,82 +208,129 @@ export const SOLUTIONS = [
 export type Solution = (typeof SOLUTIONS)[number];
 
 /** Plantillas de ítems típicos por solución: [descripción, unidad]. */
-export const SOLUTION_TEMPLATES: Record<Solution, { label: string; items: ReadonlyArray<[string, string]> }> = {
+export const SOLUTION_TEMPLATES: Record<Solution, { label: string; items: ReadonlyArray<[string, string]> }> =
+  {
+    cctv: {
+      label: 'CCTV',
+      items: [
+        ['Cámara bala IP', 'UN'],
+        ['Cámara domo IP', 'UN'],
+        ['Grabador NVR', 'UN'],
+        ['Switch PoE administrable', 'UN'],
+        ['Cable UTP cat 6', 'ML'],
+        ['Disco duro NVR', 'UN'],
+        ['Gabinete / rack', 'UN'],
+        ['Tubería EMT 3/4', 'ML'],
+        ['Mano de obra instalación y configuración', 'UN'],
+      ],
+    },
+    fire_detection: {
+      label: 'Detección de incendios',
+      items: [
+        ['Panel de detección (FACP)', 'UN'],
+        ['Detector de humo', 'UN'],
+        ['Estación manual de alarma', 'UN'],
+        ['Sirena / estrobo', 'UN'],
+        ['Módulo de control', 'UN'],
+        ['Baterías 12V', 'UN'],
+        ['Tubería EMT 3/4', 'ML'],
+        ['Cable FPLR', 'ML'],
+        ['Instalación, configuración y puesta en marcha', 'UN'],
+      ],
+    },
+    fire_suppression: {
+      label: 'Extinción de incendios',
+      items: [
+        ['Tubería acero ranurada', 'ML'],
+        ['Acople rígido', 'UN'],
+        ['Codo ranurado', 'UN'],
+        ['Gabinete tipo I', 'UN'],
+        ['Soporte sísmico', 'UN'],
+        ['Pintura anticorrosiva', 'ML'],
+        ['Pruebas hidráulicas red contra incendios', 'UN'],
+        ['Mano de obra instalación', 'UN'],
+      ],
+    },
+    access_control: {
+      label: 'Control de acceso',
+      items: [
+        ['Lector biométrico / tarjeta', 'UN'],
+        ['Controladora de acceso', 'UN'],
+        ['Cerradura eléctrica', 'UN'],
+        ['Botón de salida', 'UN'],
+        ['Fuente de poder', 'UN'],
+        ['Cableado', 'ML'],
+        ['Instalación y configuración', 'UN'],
+      ],
+    },
+    anti_theft: {
+      label: 'Antihurto (EAS)',
+      items: [
+        ['Antena EAS', 'UN'],
+        ['Etiquetas de seguridad', 'UN'],
+        ['Desactivador', 'UN'],
+        ['Instalación y configuración', 'UN'],
+      ],
+    },
+    solt: {
+      label: 'SOLT (localización)',
+      items: [
+        ['Display', 'UN'],
+        ['Botón de llamado', 'UN'],
+        ['Localizador', 'UN'],
+        ['Receptor', 'UN'],
+        ['Amplificador', 'UN'],
+        ['Sensor', 'UN'],
+        ['Soporte', 'UN'],
+      ],
+    },
+    custom: { label: 'Personalizada', items: [] },
+  };
+
+/** Unidad de negocio de cada solución (la personalizada no cambia la que ya tenga la cotización). */
+export const SOLUTION_UNIT: Record<Solution, BusinessUnit | null> = {
+  cctv: 'cctv',
+  fire_detection: 'fire',
+  fire_suppression: 'fire',
+  access_control: 'access_control',
+  anti_theft: 'anti_theft',
+  solt: 'solt',
+  custom: null,
+};
+
+/** Descripción inicial de las imágenes alusivas de la oferta para cada solución (editable). */
+export const SOLUTION_IMAGE_PROMPTS: Record<Solution, { need: string; solution: string }> = {
   cctv: {
-    label: 'CCTV',
-    items: [
-      ['Cámara bala IP', 'UN'],
-      ['Cámara domo IP', 'UN'],
-      ['Grabador NVR', 'UN'],
-      ['Switch PoE administrable', 'UN'],
-      ['Cable UTP cat 6', 'ML'],
-      ['Disco duro NVR', 'UN'],
-      ['Gabinete / rack', 'UN'],
-      ['Tubería EMT 3/4', 'ML'],
-      ['Mano de obra instalación y configuración', 'UN'],
-    ],
+    need: 'Operación del cliente con zonas críticas que necesitan vigilancia: accesos, parqueaderos y áreas de alto flujo, sin logotipos ni texto.',
+    solution:
+      'Sistema de videovigilancia instalado: cámaras IP domo y bala, rack con NVR y switch PoE, y centro de monitoreo con pantallas, sin logotipos ni texto.',
   },
   fire_detection: {
-    label: 'Detección de incendios',
-    items: [
-      ['Panel de detección (FACP)', 'UN'],
-      ['Detector de humo', 'UN'],
-      ['Estación manual de alarma', 'UN'],
-      ['Sirena / estrobo', 'UN'],
-      ['Módulo de control', 'UN'],
-      ['Baterías 12V', 'UN'],
-      ['Tubería EMT 3/4', 'ML'],
-      ['Cable FPLR', 'ML'],
-      ['Instalación, configuración y puesta en marcha', 'UN'],
-    ],
+    need: 'Instalación del cliente con alta ocupación donde un conato de incendio debe detectarse a tiempo, sin logotipos ni texto.',
+    solution:
+      'Sistema de detección y alarma de incendios: panel FACP, detectores de humo en cielo raso, estación manual y sirena/estrobo, tubería EMT y cable FPLR rojo, sin logotipos ni texto.',
   },
   fire_suppression: {
-    label: 'Extinción de incendios',
-    items: [
-      ['Tubería acero ranurada', 'ML'],
-      ['Acople rígido', 'UN'],
-      ['Codo ranurado', 'UN'],
-      ['Gabinete tipo I', 'UN'],
-      ['Soporte sísmico', 'UN'],
-      ['Pintura anticorrosiva', 'ML'],
-      ['Pruebas hidráulicas red contra incendios', 'UN'],
-      ['Mano de obra instalación', 'UN'],
-    ],
+    need: 'Instalación del cliente que requiere protección contra incendios con agua: bodegas, cuartos técnicos o áreas comerciales, sin logotipos ni texto.',
+    solution:
+      'Red contra incendios instalada: tubería de acero ranurada pintada de rojo, rociadores, gabinete contra incendio tipo I con manguera, soportes sísmicos y cuarto de bombas, sin logotipos ni texto.',
   },
   access_control: {
-    label: 'Control de acceso',
-    items: [
-      ['Lector biométrico / tarjeta', 'UN'],
-      ['Controladora de acceso', 'UN'],
-      ['Cerradura eléctrica', 'UN'],
-      ['Botón de salida', 'UN'],
-      ['Fuente de poder', 'UN'],
-      ['Cableado', 'ML'],
-      ['Instalación y configuración', 'UN'],
-    ],
+    need: 'Accesos del cliente que necesitan control de quién entra y sale: porterías, puertas de oficinas y áreas restringidas, sin logotipos ni texto.',
+    solution:
+      'Control de acceso instalado: lectores biométricos y de tarjeta junto a puertas con cerradura electromagnética, botón de salida y controladora en gabinete, sin logotipos ni texto.',
   },
   anti_theft: {
-    label: 'Antihurto (EAS)',
-    items: [
-      ['Antena EAS', 'UN'],
-      ['Etiquetas de seguridad', 'UN'],
-      ['Desactivador', 'UN'],
-      ['Instalación y configuración', 'UN'],
-    ],
+    need: 'Tienda del cliente con mercancía expuesta y alto flujo de clientes en la salida, sin logotipos ni texto.',
+    solution:
+      'Sistema antihurto EAS instalado: antenas en la entrada de la tienda, etiquetas de seguridad en la mercancía y desactivador en la caja, sin logotipos ni texto.',
   },
   solt: {
-    label: 'SOLT (localización)',
-    items: [
-      ['Display', 'UN'],
-      ['Botón de llamado', 'UN'],
-      ['Localizador', 'UN'],
-      ['Receptor', 'UN'],
-      ['Amplificador', 'UN'],
-      ['Sensor', 'UN'],
-      ['Soporte', 'UN'],
-    ],
+    need: 'Operación del cliente donde se necesita ubicar y llamar al personal a tiempo, sin logotipos ni texto.',
+    solution:
+      'Sistema de localización y llamado instalado: displays, botones de llamado, receptores y localizadores portátiles del personal, sin logotipos ni texto.',
   },
-  custom: { label: 'Personalizada', items: [] },
+  custom: { need: '', solution: '' },
 };
 
 /** Atajos de "Mano de obra por actividad". */
@@ -351,3 +409,43 @@ export const THRESHOLDS = {
   /** AIU total por debajo de este valor se marca como bajo. */
   lowAiuTotalPct: 15,
 } as const;
+
+/* ------------------------------------------------------------------ Usuarios y roles */
+/** Roles de acceso: el administrador puede todo (incluida la configuración y los respaldos). */
+export const USER_ROLES = ['admin', 'comercial'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+export const USER_ROLE_LABELS: Record<UserRole, string> = {
+  admin: 'Administrador',
+  comercial: 'Comercial',
+};
+/** Largo mínimo de una contraseña nueva. */
+export const MIN_PASSWORD_LENGTH = 8;
+
+/* ------------------------------------------------------------------ Historial (campana) */
+/** Tipos de evento del historial de actividad. */
+export const ACTIVITY_TYPES = [
+  'quote_created',
+  'quote_edited',
+  'status_changed',
+  'stage_changed',
+  'send_status_changed',
+  'follow_up_set',
+  'quote_duplicated',
+  'quote_superseded',
+  'quote_deleted',
+  'attachment_added',
+  'attachment_removed',
+  'offer_email_opened',
+  'offer_email_sent',
+  'offer_saved',
+  'dropbox_package',
+  'backup_imported',
+] as const;
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
+/** Eventos que avisa la web (pasan en el navegador, no en el servidor). */
+export const CLIENT_ACTIVITY_TYPES = ['offer_email_opened', 'dropbox_package'] as const;
+export type ClientActivityType = (typeof CLIENT_ACTIVITY_TYPES)[number];
+
+/** Días hacia adelante en que un seguimiento cuenta como «próximo». */
+export const UPCOMING_FOLLOW_UP_DAYS = 7;

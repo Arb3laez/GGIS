@@ -1,0 +1,83 @@
+/* Resumen con estilo vidrio: tarjetas y controles del panel. La base (fondo y colores) está en
+   shared/glass.css. */
+/* Tarjetas de vidrio */
+.dash-glass .card,
+.dash-glass .kpi-card:not(.accent) {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+.dash-glass .card,
+.dash-glass .kpi-card {
+  border-radius: 24px;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+  animation: glass-in 0.5s ease both;
+}
+.dash-glass .kpi-card.accent {
+  background: linear-gradient(140deg, var(--blue-500), var(--blue-600));
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 10px 30px rgba(10, 108, 208, 0.35);
+}
+/* Se elevan al pasar el mouse, como en el video */
+.dash-glass .kpi-card:hover,
+.dash-glass .dash-grid > .card:hover,
+.dash-glass .dash-grid-2 > .card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--glass-shadow-hover);
+}
+
+/* Entrada escalonada al cargar */
+.dash-glass .kpi-row > :nth-child(2) {
+  animation-delay: 0.06s;
+}
+.dash-glass .kpi-row > :nth-child(3) {
+  animation-delay: 0.12s;
+}
+.dash-glass .dash-grid > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.dash-glass .dash-grid > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+.dash-glass .dash-grid-2 > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+
+/* Controles sobre el vidrio: píldoras translúcidas */
+.dash-glass .chip-tabs button:not(.active),
+.dash-glass .segmented,
+.dash-glass .search-input,
+.dash-glass .filters-bar .actions > button {
+  background: var(--glass-bg-strong);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.dash-glass .title-icon {
+  background: var(--glass-bg-strong);
+  border-color: var(--glass-line);
+}
+.dash-glass .kpi-card.accent .title-icon {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.dash-glass .data-table th,
+.dash-glass .data-table tfoot td {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-glass .card,
+  .dash-glass .kpi-card {
+    animation: none;
+    transition: none;
+  }
+  .dash-glass .kpi-card:hover,
+  .dash-glass .card:hover {
+    transform: none;
+  }
+}

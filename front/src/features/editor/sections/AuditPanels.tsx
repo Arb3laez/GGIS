@@ -63,8 +63,9 @@ export function LineAuditPanel() {
     <>
       <div className="section-title">Auditoría — precio cotizado vs. lo que en realidad se pagó</div>
       <div className="hint" style={{ marginBottom: 8 }}>
-        Toda la cotización, línea por línea. Escribe el precio final de cada línea y, en Personal, lo que se le dio a
-        cada cargo (abono, liquidación y bonificaciones). Lo que no tenga valor queda como "sin registrar".
+        Toda la cotización, línea por línea. Escribe el precio final de cada línea y, en Personal, lo que se
+        le dio a cada cargo (abono, liquidación y bonificaciones). Lo que no tenga valor queda como "sin
+        registrar".
       </div>
       {audit.total === 0 ? (
         <div className="hint">La cotización no tiene ítems, personal ni costos para auditar.</div>
@@ -110,7 +111,10 @@ export function LineAuditPanel() {
                     </td>
                     <td className="num-out">{formatCop(sec.quoted)}</td>
                     <td className="num-out">{formatCop(sec.section === 'staff' ? sec.spent : sec.actual)}</td>
-                    <td className="num-out" style={{ color: deviationColor(sec.actual - sec.quotedRecorded) }}>
+                    <td
+                      className="num-out"
+                      style={{ color: deviationColor(sec.actual - sec.quotedRecorded) }}
+                    >
                       {sec.recorded ? signed(sec.actual - sec.quotedRecorded) : '—'}
                     </td>
                     <td colSpan={2} />
@@ -139,15 +143,21 @@ export function LineAuditPanel() {
         </div>
       )}
       <div className="hint" style={{ marginTop: 6 }}>
-        El total real es todo lo pagado hasta hoy (en Personal, también lo abonado). La diferencia compara solo las
-        líneas cerradas: con precio final, o personal pagado por completo. Rojo: se pagó más de lo cotizado; verde:
-        menos.
+        El total real es todo lo pagado hasta hoy (en Personal, también lo abonado). La diferencia compara
+        solo las líneas cerradas: con precio final, o personal pagado por completo. Rojo: se pagó más de lo
+        cotizado; verde: menos.
       </div>
     </>
   );
 }
 
-function LineRow({ r, onChange }: { r: LineAuditRow; onChange: (key: string, patch: Partial<LineActual>) => void }) {
+function LineRow({
+  r,
+  onChange,
+}: {
+  r: LineAuditRow;
+  onChange: (key: string, patch: Partial<LineActual>) => void;
+}) {
   return (
     <tr>
       <td>{r.description}</td>
@@ -163,10 +173,16 @@ function LineRow({ r, onChange }: { r: LineAuditRow; onChange: (key: string, pat
           onChange={(n) => onChange(r.key, { actual: n })}
         />
       </td>
-      <td className="num-out" style={{ color: r.deviation == null ? undefined : deviationColor(r.deviation) }}>
+      <td
+        className="num-out"
+        style={{ color: r.deviation == null ? undefined : deviationColor(r.deviation) }}
+      >
         {dev(r.deviation)}
       </td>
-      <td className="num-out" style={{ color: r.deviation == null ? undefined : deviationColor(r.deviation) }}>
+      <td
+        className="num-out"
+        style={{ color: r.deviation == null ? undefined : deviationColor(r.deviation) }}
+      >
         {pct(r.deviationPct)}
       </td>
       <td>

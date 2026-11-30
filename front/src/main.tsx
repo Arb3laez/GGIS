@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import { Layout } from './Layout';
+import { LOGIN_PATH, LoginRoute, RequireAuth, SessionWatcher } from './features/auth/AuthGate';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { QuoteEditorPage } from './features/editor/QuoteEditorPage';
 import { OfferPage } from './features/offer/OfferPage';
@@ -26,8 +27,15 @@ const queryClient = new QueryClient({
 });
 
 const router = createBrowserRouter([
+  // Acceso: pública. Si ya hay sesión, redirige al cotizador.
+  { path: LOGIN_PATH, element: <LoginRoute /> },
+  // Todo el cotizador exige sesión (solo usuarios registrados).
   {
-    element: <Layout />,
+    element: (
+      <RequireAuth>
+        <Layout />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'quotes', element: <QuotesListPage /> },
@@ -45,6 +53,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <ConfirmProvider>
+          <SessionWatcher />
           <RouterProvider router={router} />
         </ConfirmProvider>
       </ToastProvider>

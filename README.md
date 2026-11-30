@@ -75,7 +75,18 @@ O con Docker (datos en el volumen `ggis-data`; solo escucha en este equipo):
 docker compose up -d --build
 ```
 
-Luego abre http://localhost:4000.
+Luego abre http://localhost:4000 (o el puerto de `GGIS_PORT`).
+
+### Acceso
+
+El cotizador es solo para usuarios registrados. El primer administrador se crea al arrancar con estas variables del `.env` (ver `.env.example`), **solo si todavía no hay ningún usuario**:
+
+```bash
+ADMIN_EMAIL=nombre@empresa.com
+ADMIN_PASSWORD=contraseña-inicial
+```
+
+Después de crearlo, borra `ADMIN_PASSWORD` del `.env`. Detrás de HTTPS, activa `COOKIE_SECURE=true`. La sesión dura `SESSION_HOURS` (12 h por defecto).
 
 ## Calidad
 
@@ -91,9 +102,9 @@ npm run typecheck
 npm run lint
 ```
 
-- 245 pruebas del dominio, incluidas 200 de **paridad** del método simple contra las fórmulas originales de la v68.
-- 19 pruebas de integración HTTP del backend (SQLite en memoria).
-- El AIU se calcula en una sola capa sobre el costo directo: A + I + U, con IVA solo sobre la U y redondeo del IVA desde la utilidad exacta.
+- Pruebas del dominio, incluidas 200 de **paridad** del método simple contra las fórmulas originales de la v68 y una réplica al peso de un presupuesto AIU por APU.
+- Pruebas de integración HTTP del backend (SQLite en memoria): módulos, acceso (login, sesión, roles) e historial de actividad.
+- Pruebas de la web (contenido de la oferta, redirecciones del login) y de la fecha de Colombia.
 
 ## Estructura
 
@@ -104,7 +115,7 @@ backend/
     app.ts                composición del monolito (módulos + middleware)
     config.ts             configuración validada
     db/                   conexión SQLite y migraciones
-    modules/<módulo>/     routes → service → repositorio
+    modules/<módulo>/     routes → service → repositorio (auth: usuarios y sesiones; activity: historial)
   domain/src/             reglas de negocio (compartidas con el front)
     constants.ts          catálogos, parámetros laborales 2026, plantillas
     schemas.ts            esquemas zod (fuente única de la forma de los datos)
@@ -120,14 +131,18 @@ front/
     features/quotes       listado, indicadores, respaldo
     features/offer        oferta al cliente (imprimir/HTML/correo)
     features/settings     datos de la empresa
+    features/auth         login, rutas protegidas, menú del usuario
+    features/notifications campana: historial y seguimientos
   public/brand/           logos
 ```
 
 ## Pendientes recomendados
 
-1. **Autenticación** (SSO corporativo o detrás de un proxy con autenticación) antes de exponer la app en la red. Hoy solo escucha en el equipo local.
-2. **Validar con el área comercial/contable** dos reglas heredadas de la v68:
+1. **Antes de exponer la app en la red:** proxy con HTTPS (`COOKIE_SECURE=true`), ajustar `trust proxy` para que el límite de intentos de login sea por usuario y no por proxy, respaldos automáticos del volumen `/data` (el respaldo JSON no incluye adjuntos) y una pantalla de **Usuarios** para crear cuentas y restablecer contraseñas.
+2. **Conectar el correo de la empresa** (Microsoft 365 o Google) para registrar ofertas enviadas, respuestas de clientes y recordatorios en la campana.
+3. **Decidir el AIU:** hoy los recargos y el margen internos también se aplican en AIU (ver `docs/ARQUITECTURA.md`, sección AIU).
+4. **Validar con el área comercial/contable** dos reglas heredadas de la v68:
    - El IVA del proveedor (`¿+IVA 19%?`) se suma como costo; si es IVA descontable, infla el costo.
    - Los márgenes del cierre y de los indicadores comparan contra el total **con IVA** (igual que la v68).
-3. PostgreSQL si varias personas van a usarlo a la vez desde distintos equipos.
-4. Pruebas de interfaz (Playwright) para los flujos principales.
+5. PostgreSQL si varias personas van a usarlo a la vez desde distintos equipos.
+6. Pruebas de interfaz (Playwright) para los flujos principales.

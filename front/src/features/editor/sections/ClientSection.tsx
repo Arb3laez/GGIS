@@ -9,6 +9,7 @@ import {
   QUOTE_STATUS_LABELS,
   SEND_STATUS_LABELS,
   SERVICE_TYPE_LABELS,
+  serviceTypeChoices,
   type BusinessUnit,
   type Complexity,
   type LossReason,
@@ -125,7 +126,9 @@ export function ClientSection() {
             label="Tipo de servicio"
             value={d.serviceType}
             emptyLabel="— Seleccionar —"
-            options={entries(SERVICE_TYPE_LABELS)}
+            options={serviceTypeChoices(d.serviceType).map(
+              (k) => [k, SERVICE_TYPE_LABELS[k]] as [ServiceType, string],
+            )}
             onChange={(v) => edit((x) => void (x.serviceType = v))}
           />
           {d.businessUnit || d.serviceType ? (

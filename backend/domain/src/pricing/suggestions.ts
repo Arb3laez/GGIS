@@ -134,6 +134,10 @@ export function suggestAiu(draft: QuoteDraft, totals: QuoteTotals): Suggestion<A
       U -= 1;
       reasons.push('solo suministro: sin operación en obra → −2 A y −1 U');
       break;
+    case 'install_only':
+      I += 1;
+      reasons.push('solo instalación: trabajo en obra con materiales de terceros → +1 I');
+      break;
     default:
       break;
   }

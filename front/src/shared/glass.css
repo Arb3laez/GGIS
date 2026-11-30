@@ -1,0 +1,125 @@
+/* =============================================================================
+   Estilo vidrio (glassmorphism) para páginas puntuales: Resumen y Cotizaciones.
+   Solo aplica dentro de .glass-page, así que el editor y la oferta impresa no cambian.
+   Aquí van el fondo y los colores; cada página pone sus reglas de tarjetas.
+   ============================================================================= */
+.glass-page {
+  --glass-bg: rgba(255, 255, 255, 0.58);
+  --glass-bg-strong: rgba(255, 255, 255, 0.72);
+  --glass-line: rgba(255, 255, 255, 0.75);
+  --glass-shadow: 0 8px 32px rgba(15, 34, 51, 0.1);
+  --glass-shadow-hover: 0 16px 40px rgba(15, 34, 51, 0.16);
+  --glass-blob-1: #0094f8;
+  --glass-blob-2: #0a6cd0;
+  --glass-blob-3: #7cc4ff;
+  --glass-base: linear-gradient(160deg, #eaf3fc 0%, #f4f8fc 45%, #e3eefa 100%);
+
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 28px;
+  padding: 20px;
+  margin: 0 -6px;
+  background: var(--glass-base);
+}
+:root[data-theme='dark'] .glass-page {
+  --glass-bg: rgba(20, 34, 51, 0.55);
+  --glass-bg-strong: rgba(20, 34, 51, 0.72);
+  --glass-line: rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --glass-shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --glass-blob-1: #0a6cd0;
+  --glass-blob-2: #123a63;
+  --glass-blob-3: #0094f8;
+  --glass-base: linear-gradient(160deg, #0b1724 0%, #0f2233 50%, #0b1a2a 100%);
+}
+
+/* Manchas de color desenfocadas que se mueven despacio detrás de las tarjetas */
+.glass-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.glass-bg span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.45;
+  animation: glass-drift 22s ease-in-out infinite alternate;
+}
+.glass-bg span:nth-child(1) {
+  width: 46%;
+  aspect-ratio: 1;
+  top: -14%;
+  left: -8%;
+  background: var(--glass-blob-1);
+}
+.glass-bg span:nth-child(2) {
+  width: 38%;
+  aspect-ratio: 1;
+  top: 30%;
+  right: -10%;
+  background: var(--glass-blob-2);
+  opacity: 0.35;
+  animation-duration: 28s;
+}
+.glass-bg span:nth-child(3) {
+  width: 34%;
+  aspect-ratio: 1;
+  bottom: -12%;
+  left: 30%;
+  background: var(--glass-blob-3);
+  animation-duration: 34s;
+}
+@keyframes glass-drift {
+  to {
+    transform: translate(6%, 8%) scale(1.08);
+  }
+}
+
+/* Versión tranquila (editor): fondo quieto y sin recorte que rompa las barras fijas (sticky). */
+.glass-calm {
+  overflow: clip;
+}
+.glass-calm .glass-bg span {
+  animation: none;
+}
+
+/* Sin desenfoque disponible: tarjetas casi opacas para que el texto se lea bien */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-page {
+    --glass-bg: rgba(255, 255, 255, 0.92);
+    --glass-bg-strong: rgba(255, 255, 255, 0.95);
+  }
+}
+
+@keyframes glass-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-bg span {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .glass-page {
+    padding: 12px;
+    margin: 0 -8px;
+    border-radius: 22px;
+  }
+}
+
+@media print {
+  .glass-bg {
+    display: none;
+  }
+  .glass-page {
+    background: none;
+  }
+}

@@ -1,0 +1,48 @@
+/* Editor de cotizaciones con el estilo vidrio en versión ligera: mismo fondo que el Resumen y
+   Cotizaciones, pero quieto, secciones casi opacas y sin desenfoque (es una página larga donde se
+   escribe y se leen cifras; el desenfoque la volvería lenta y bajaría el contraste). La tabla de
+   ítems, los campos y el resumen de precios quedan sólidos. Base en shared/glass.css. */
+.editor-glass {
+  --calm-bg: rgba(255, 255, 255, 0.9);
+}
+:root[data-theme='dark'] .editor-glass {
+  --calm-bg: rgba(20, 34, 51, 0.9);
+}
+
+/* Secciones: casi opacas, borde claro y esquinas más redondeadas */
+.editor-glass .card {
+  background: var(--calm-bg);
+  border-color: var(--glass-line);
+  box-shadow: var(--glass-shadow);
+  border-radius: 22px;
+}
+/* La tabla de ítems y el resumen de precios, sólidos */
+.editor-glass #items,
+.editor-glass .summary {
+  background: var(--panel);
+}
+
+/* Barra de secciones fija arriba: translúcida sobre el fondo (es un solo elemento, el
+   desenfoque aquí no pesa) */
+.editor-glass .section-nav {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-radius: var(--pill);
+}
+
+/* Solo una entrada suave al abrir; sin elevación al pasar el mouse */
+.editor-glass .editor-layout > div > .card,
+.editor-glass .editor-layout > aside {
+  animation: glass-in 0.4s ease backwards;
+}
+.editor-glass .editor-layout > aside {
+  animation-delay: 0.08s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-glass .editor-layout > div > .card,
+  .editor-glass .editor-layout > aside {
+    animation: none;
+  }
+}

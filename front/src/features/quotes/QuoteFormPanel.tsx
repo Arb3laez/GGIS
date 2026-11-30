@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   BUSINESS_UNIT_LABELS,
   BUSINESS_UNITS,
@@ -7,7 +7,7 @@ import {
   SEND_STATUS_LABELS,
   SEND_STATUSES,
   SERVICE_TYPE_LABELS,
-  SERVICE_TYPES,
+  serviceTypeChoices,
   type BusinessUnit,
   type Quote,
   type QuoteDraft,
@@ -136,8 +136,17 @@ export function QuoteFormPanel({
   const stage = findStage(v.stage);
   const legacyStage = v.stage && !stage ? [{ value: v.stage, label: `${v.stage} (anterior)` }] : [];
 
+  // Al cerrar, el panel sale hacia la derecha antes de desmontarse.
+  const [closing, setClosing] = useState(false);
+  const close = useCallback(() => {
+    setClosing(true);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.setTimeout(onCancel, reduce ? 0 : 190);
+  }, [onCancel]);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel();
+    // Escape cierra el panel, salvo que lo haya usado una lista desplegable abierta.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && close();
     document.addEventListener('keydown', onKey);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -145,14 +154,17 @@ export function QuoteFormPanel({
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = overflow;
     };
-  }, [onCancel]);
+  }, [close]);
 
   return (
-    <div className="gyg-overlay" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+    <div
+      className={`gyg-overlay${closing ? ' is-closing' : ''}`}
+      onMouseDown={(e) => e.target === e.currentTarget && close()}
+    >
       <section className="gyg-form" role="dialog" aria-modal="true" aria-label="Editar cotización">
         <header className="gyg-form__head">
           <h2 className="card-title">Editar cotización · {quote.number}</h2>
-          <IconButton icon="close" label="Cerrar" onClick={onCancel} />
+          <IconButton icon="close" label="Cerrar" onClick={close} />
         </header>
         <div className="gyg-form__body">
           <fieldset className="gyg-form__sec">
@@ -210,7 +222,7 @@ export function QuoteFormPanel({
                 caption="Servicio"
                 value={v.service}
                 onChange={set('service')}
-                options={opt(SERVICE_TYPE_LABELS, SERVICE_TYPES, 'Seleccione')}
+                options={opt(SERVICE_TYPE_LABELS, serviceTypeChoices(v.service), 'Seleccione')}
               />
               <div className="gyg-fw">
                 <span className="meta gyg-fw__cap">Total (COP) · sale de los ítems</span>
@@ -282,7 +294,7 @@ export function QuoteFormPanel({
           </fieldset>
         </div>
         <footer className="gyg-form__foot">
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" onClick={close}>
             Cancelar
           </Button>
           <Button variant="primary" disabled={saving} onClick={() => onSave(v)}>

@@ -8,7 +8,7 @@ import {
   type QuoteStatus,
 } from '@ggis/domain';
 import { downloadFrom } from '../../api/http';
-import { useQuote } from '../../api/queries';
+import { exchangeRateApi, useQuote } from '../../api/queries';
 import { useConfirm } from '../../shared/confirm';
 import { errorMessage, useToast } from '../../shared/feedback';
 import { STATUS_STYLE } from '../../shared/status';
@@ -28,6 +28,9 @@ import { TermsSection } from './sections/TermsSection';
 import { OfferTextsSection } from './sections/OfferTextsSection';
 import { clearLocalDraft, readLocalDraft, saveLocalDraft, useEditor } from './store';
 import { useSaveQuote } from './useSaveQuote';
+import { GlassBackground } from '../../shared/GlassBackground';
+import { MenuSelect } from '../../shared/gyg/gyg';
+import './editor-glass.css';
 
 function draftSummary(client: string, project: string, savedAt: string) {
   const when = new Date(savedAt).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
@@ -73,6 +76,24 @@ export function QuoteEditorPage() {
       loadedKey.current = 'new';
       reset();
       const local = readLocalDraft();
+      // Cotización nueva: toma la TRM del día (la que trae de fábrica es solo un valor de relleno).
+      // Solo se aplica si el editor sigue en esta cotización nueva, sin guardar y sin TRM tomada;
+      // nunca toca una cotización guardada (esa conserva la TRM con la que se cotizó). Si la
+      // consulta falla, la sección de ítems avisa que la TRM no se ha tomado.
+      const takeTodayTrm = () =>
+        void exchangeRateApi
+          .current()
+          .then((r) => {
+            const s = useEditor.getState();
+            if (loadedKey.current !== 'new' || s.quoteId || s.draft.exchangeRateOn) return;
+            s.edit((x) => {
+              x.exchangeRate = r.rate;
+              x.exchangeRateOn = r.validOn;
+              x.exchangeRateSource = r.source;
+            });
+          })
+          .catch(() => undefined);
+      if (!local || local.quoteId) takeTodayTrm();
       if (local && !local.quoteId) {
         void confirm({
           title: '¿Recuperar el borrador?',
@@ -84,6 +105,8 @@ export function QuoteEditorPage() {
           if (loadedKey.current !== 'new') return;
           if (ok) reset(local.draft);
           else clearLocalDraft();
+          // El borrador recuperado (o el nuevo en blanco) sin TRM tomada también toma la del día.
+          takeTodayTrm();
         });
       }
       return;
@@ -171,7 +194,8 @@ export function QuoteEditorPage() {
   }
 
   return (
-    <>
+    <div className="glass-page glass-calm editor-glass">
+      <GlassBackground />
       <div className="editor-head no-print">
         <div>
           <div className="kicker">
@@ -179,24 +203,17 @@ export function QuoteEditorPage() {
           </div>
           <h1>{draft.client.name || draft.client.project || 'Sin cliente todavía'}</h1>
           <div className="meta">
-            <select
-              aria-label="Estado de la cotización"
-              className="status-select"
+            <MenuSelect
+              ariaLabel="Estado de la cotización"
               value={draft.status}
-              style={{
-                background: statusStyle.bg,
-                color: statusStyle.fg,
-                padding: '6px 12px',
-                fontSize: 12.5,
-              }}
-              onChange={(e) => edit((x) => void (x.status = e.target.value as QuoteStatus))}
-            >
-              {Object.entries(QUOTE_STATUS_LABELS).map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
+              options={Object.entries(QUOTE_STATUS_LABELS).map(([v, l]) => ({ value: v, label: l }))}
+              onChange={(v) => edit((x) => void (x.status = v as QuoteStatus))}
+              className="gyg-mselect gyg-mselect--pill"
+              buttonClassName="gyg-mselect__btn"
+              chevronClassName="gyg-mselect__chev"
+              style={{ color: statusStyle.fg }}
+              buttonStyle={{ background: statusStyle.bg, color: statusStyle.fg }}
+            />
             <span className={`save-state ${dirty ? 'dirty' : quoteId ? 'saved' : ''}`}>
               <span className="dot" />
               {dirty ? 'Cambios sin guardar' : quoteId ? 'Todo guardado' : 'Sin guardar'}
@@ -314,6 +331,6 @@ export function QuoteEditorPage() {
 
       {/* La auditoría del cierre usa todo el ancho: sus tablas comparan muchas columnas. */}
       {hasAudit(draft.status) ? <ClosureSection /> : null}
-    </>
+    </div>
   );
 }

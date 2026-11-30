@@ -1,4 +1,16 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { findStage, FOLLOW_UP_STAGES, formatCop, SEND_STATUS_LABELS, type SendStatus } from '@ggis/domain';
 
@@ -213,6 +225,7 @@ function withCaption(caption: string | undefined, className: string | undefined,
   );
 }
 
+/** Lista desplegable de los formularios GYG (filtros y panel de edición). */
 export function SelectField({
   label,
   caption,
@@ -231,24 +244,426 @@ export function SelectField({
   disabled?: boolean;
 }) {
   const field = (
-    <label className={cx('gyg-field', 'gyg-field--select', !caption && className)}>
-      <select
-        className="gyg-field__input body"
-        value={value}
-        aria-label={label ?? caption}
-        disabled={disabled}
-        onChange={(e) => onChange?.(e.target.value)}
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <Icon name="chevron" className="gyg-field__chev" />
-    </label>
+    <MenuSelect
+      value={value}
+      onChange={onChange}
+      options={options}
+      ariaLabel={label ?? caption}
+      disabled={disabled}
+      className={cx('gyg-field', 'gyg-field--select', !caption && className)}
+      buttonClassName="gyg-field__input gyg-select__btn body"
+      chevronClassName="gyg-field__chev"
+    />
   );
   return withCaption(caption, className, field);
+}
+
+/**
+ * Posición de un menú flotante (position: fixed) junto a un campo: debajo, o arriba si no cabe;
+ * nunca se sale de la pantalla. `want` es el alto deseado; el ancho va de minWidth a maxWidth.
+ */
+function floatingStyle(r: DOMRect, want: number, minWidth: number, maxWidth = Infinity): CSSProperties {
+  const gap = 6;
+  const edge = 12;
+  const below = window.innerHeight - r.bottom - gap - edge;
+  const above = r.top - gap - edge;
+  const up = below < Math.min(want, 200) && above > below;
+  const width = Math.min(Math.max(r.width, minWidth), maxWidth, window.innerWidth - edge * 2);
+  const left = Math.max(edge, Math.min(r.left, window.innerWidth - width - edge));
+  return {
+    left,
+    width,
+    maxHeight: Math.min(want, up ? above : below),
+    ...(up ? { bottom: window.innerHeight - r.top + gap } : { top: r.bottom + gap }),
+  };
+}
+
+/** Texto sin tildes y en minúscula, para buscar sin que importen las tildes ni las mayúsculas. */
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** Resalta en negrita las palabras buscadas dentro de la opción. */
+function Highlight({ text, words }: { text: string; words: string[] }) {
+  if (!words.length) return <>{text}</>;
+  const folded = fold(text);
+  const marks = new Array<boolean>(text.length).fill(false);
+  for (const w of words) {
+    let i = folded.indexOf(w);
+    while (i >= 0) {
+      for (let k = i; k < i + w.length; k++) marks[k] = true;
+      i = folded.indexOf(w, i + w.length);
+    }
+  }
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (let i = 1; i <= text.length; i++) {
+    if (i === text.length || marks[i] !== marks[start]) {
+      const chunk = text.slice(start, i);
+      parts.push(marks[start] ? <mark key={start}>{chunk}</mark> : chunk);
+      start = i;
+    }
+  }
+  return <>{parts}</>;
+}
+
+export interface Suggestion {
+  value: string;
+  /** Dato secundario bajo la opción (ej. unidad y precio). */
+  meta?: string;
+}
+
+/**
+ * Campo de texto con sugerencias (reemplaza al datalist nativo, que no se puede diseñar y corta
+ * los textos largos). Filtra mientras se escribe, sin importar tildes ni el orden de las palabras;
+ * se maneja con flechas, Enter y Escape. Se puede escribir un texto que no esté en la lista.
+ */
+export function Autocomplete({
+  value,
+  onChange,
+  suggestions,
+  placeholder,
+  ariaLabel,
+  className,
+  onBlur,
+  limit = 60,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  suggestions: Suggestion[];
+  placeholder?: string;
+  ariaLabel?: string;
+  className?: string;
+  onBlur?: () => void;
+  limit?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [style, setStyle] = useState<CSSProperties>({});
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const id = useId();
+
+  const words = fold(value).split(/\s+/).filter(Boolean);
+  const matches = suggestions.filter((s) => {
+    const f = fold(s.value);
+    return words.every((w) => f.includes(w)) && f !== words.join(' ');
+  });
+  const shown = matches.slice(0, limit);
+  const isOpen = open && shown.length > 0;
+
+  const place = useCallback(() => {
+    const r = input.current?.getBoundingClientRect();
+    if (r) setStyle(floatingStyle(r, 380, 420, 640));
+  }, []);
+
+  useLayoutEffect(() => {
+    if (isOpen) place();
+  }, [isOpen, place, shown.length]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [isOpen, place]);
+
+  useEffect(() => {
+    if (isOpen && active >= 0)
+      list.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, active]);
+
+  function choose(i: number) {
+    const s = shown[i];
+    if (s) onChange(s.value);
+    setOpen(false);
+    setActive(-1);
+  }
+
+  function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      setActive((a) => Math.min(a + 1, shown.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((a) => Math.max(a - 1, -1));
+    } else if (e.key === 'Enter' && isOpen && active >= 0) {
+      e.preventDefault();
+      choose(active);
+    } else if (e.key === 'Escape' && isOpen) {
+      // Solo cierra las sugerencias, no el panel o diálogo que contiene el campo.
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      setActive(-1);
+    }
+  }
+
+  return (
+    <>
+      <input
+        ref={input}
+        className={className}
+        value={value}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? `${id}-list` : undefined}
+        aria-activedescendant={isOpen && active >= 0 ? `${id}-o${active}` : undefined}
+        autoComplete="off"
+        onFocus={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false);
+          setActive(-1);
+          onBlur?.();
+        }}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setActive(-1);
+        }}
+        onKeyDown={onKey}
+      />
+      {isOpen
+        ? createPortal(
+            <ul
+              ref={list}
+              id={`${id}-list`}
+              role="listbox"
+              aria-label={ariaLabel}
+              className="gyg-menu gyg-menu--suggest"
+              style={style}
+              // Evita que el clic quite el foco del campo antes de elegir.
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <li className="gyg-menu__head" role="presentation">
+                {words.length
+                  ? `${matches.length} coincidencia${matches.length === 1 ? '' : 's'}`
+                  : `${suggestions.length} en el catálogo · escribe para filtrar`}
+              </li>
+              {shown.map((s, i) => (
+                <li
+                  key={s.value}
+                  id={`${id}-o${i}`}
+                  data-i={i}
+                  role="option"
+                  aria-selected={i === active}
+                  className={cx('gyg-menu__opt', 'gyg-menu__opt--stack', i === active && 'is-active')}
+                  onPointerMove={() => i !== active && setActive(i)}
+                  onClick={() => choose(i)}
+                >
+                  <span className="gyg-menu__label">
+                    <Highlight text={s.value} words={words} />
+                  </span>
+                  {s.meta ? <span className="gyg-menu__meta">{s.meta}</span> : null}
+                </li>
+              ))}
+              {matches.length > shown.length ? (
+                <li className="gyg-menu__head" role="presentation">
+                  y {matches.length - shown.length} más · sigue escribiendo para afinar
+                </li>
+              ) : null}
+            </ul>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+/**
+ * Lista desplegable con el estilo de la app (el menú nativo del navegador no se puede diseñar).
+ * Se maneja con teclado como un select: flechas, Inicio/Fin, Enter, Escape y escribir la inicial.
+ * El menú se dibuja sobre la página (portal) para que ninguna tarjeta o panel lo corte.
+ * El aspecto del campo lo da quien la usa (className / buttonClassName); el menú es el mismo.
+ */
+export function MenuSelect({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  disabled,
+  className,
+  buttonClassName,
+  chevronClassName,
+  style: wrapStyle,
+  buttonStyle,
+}: {
+  value: string;
+  onChange?: (v: string) => void;
+  options: Option[];
+  ariaLabel?: string;
+  disabled?: boolean;
+  className?: string;
+  buttonClassName?: string;
+  chevronClassName?: string;
+  style?: CSSProperties;
+  buttonStyle?: CSSProperties;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [style, setStyle] = useState<CSSProperties>({});
+  const wrap = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const typed = useRef({ text: '', at: 0 });
+  const id = useId();
+  const selected = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
+  const current = options[selected];
+
+  /** Ubica el menú bajo el campo; si no cabe abajo, lo abre hacia arriba. */
+  const place = useCallback(() => {
+    const r = wrap.current?.getBoundingClientRect();
+    if (r) setStyle(floatingStyle(r, Math.min(options.length * 38 + 12, 340), 200));
+  }, [options.length]);
+
+  useLayoutEffect(() => {
+    if (open) place();
+  }, [open, place]);
+
+  useEffect(() => {
+    if (!open) return;
+    list.current?.focus();
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!list.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, place]);
+
+  useEffect(() => {
+    if (open) list.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
+
+  function show() {
+    if (disabled) return;
+    setActive(selected);
+    setOpen(true);
+  }
+  function close(focus = true) {
+    setOpen(false);
+    if (focus) btn.current?.focus();
+  }
+  function choose(i: number) {
+    const o = options[i];
+    if (o && o.value !== value) onChange?.(o.value);
+    close();
+  }
+
+  function onButtonKey(e: KeyboardEvent) {
+    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+      e.preventDefault();
+      show();
+    }
+  }
+  function onListKey(e: KeyboardEvent) {
+    const last = options.length - 1;
+    const move: Record<string, number> = {
+      ArrowDown: Math.min(active + 1, last),
+      ArrowUp: Math.max(active - 1, 0),
+      Home: 0,
+      End: last,
+      PageDown: Math.min(active + 8, last),
+      PageUp: Math.max(active - 8, 0),
+    };
+    if (e.key in move) {
+      e.preventDefault();
+      setActive(move[e.key]!);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      choose(active);
+    } else if (e.key === 'Escape') {
+      // Solo cierra la lista, no el panel o diálogo que la contiene.
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Tab') {
+      close(false);
+    } else if (e.key.length === 1 && /\S/.test(e.key)) {
+      // Escribir la inicial (o varias letras seguidas) salta a la opción que empieza así.
+      const now = Date.now();
+      const text = (now - typed.current.at < 700 ? typed.current.text : '') + e.key.toLowerCase();
+      typed.current = { text, at: now };
+      const i = options.findIndex((o) => o.label.toLowerCase().startsWith(text));
+      if (i >= 0) setActive(i);
+    }
+  }
+
+  return (
+    <div ref={wrap} className={cx(className, open && 'is-open', disabled && 'is-disabled')} style={wrapStyle}>
+      <button
+        ref={btn}
+        type="button"
+        className={buttonClassName}
+        style={buttonStyle}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? `${id}-list` : undefined}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={(e) => {
+          // Dentro de un <label> el clic se repetiría sobre el botón; se atiende una sola vez.
+          e.preventDefault();
+          if (open) close();
+          else show();
+        }}
+        onKeyDown={onButtonKey}
+      >
+        <span className="gyg-select__value">{current?.label ?? ''}</span>
+      </button>
+      <Icon name="chevron" className={chevronClassName} />
+      {open
+        ? createPortal(
+            <ul
+              ref={list}
+              id={`${id}-list`}
+              role="listbox"
+              tabIndex={-1}
+              aria-label={ariaLabel}
+              aria-activedescendant={`${id}-o${active}`}
+              className="gyg-menu"
+              style={style}
+              onKeyDown={onListKey}
+            >
+              {options.map((o, i) => (
+                <li
+                  key={o.value}
+                  id={`${id}-o${i}`}
+                  data-i={i}
+                  role="option"
+                  aria-selected={i === selected}
+                  className={cx(
+                    'gyg-menu__opt',
+                    i === active && 'is-active',
+                    i === selected && 'is-selected',
+                  )}
+                  onPointerMove={() => i !== active && setActive(i)}
+                  onClick={() => choose(i)}
+                >
+                  <span>{o.label}</span>
+                  {i === selected ? <Icon name="check" size={16} /> : null}
+                </li>
+              ))}
+            </ul>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
 }
 
 export function TextField({
@@ -331,19 +746,17 @@ export function StatusSelect({
       <span className="gyg-status__dot" aria-hidden="true" />
       <span className="gyg-status__label body-strong">{current.label}</span>
       <Icon name="chevron" size={16} />
-      <select
-        className="gyg-status__select"
+      {/* Botón invisible sobre la píldora que abre el menú de diseño propio. */}
+      <MenuSelect
         value={current.value}
-        aria-label={label}
+        options={GYG_STATUSES}
+        ariaLabel={label}
         disabled={disabled}
-        onChange={(e) => onChange?.(e.target.value as GygStatus)}
-      >
-        {GYG_STATUSES.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => onChange?.(v as GygStatus)}
+        className="gyg-status__menu"
+        buttonClassName="gyg-status__select"
+        chevronClassName="gyg-status__nochev"
+      />
     </span>
   );
 }

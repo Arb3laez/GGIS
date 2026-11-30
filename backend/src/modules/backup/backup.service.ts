@@ -19,8 +19,20 @@ const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
   version: z.literal(BACKUP_VERSION),
   exportedAt: z.string(),
-  quotes: z.array(quoteDraftSchema.extend({ number: z.string().max(40) }).passthrough()),
+  // Cada cotización se valida por separado: una con un dato desconocido no tumba todo el respaldo.
+  quotes: z.array(z.unknown()),
 });
+const backupQuoteSchema = quoteDraftSchema.extend({ number: z.string().max(40) }).passthrough();
+
+/** Primer problema de validación en palabras (campo y motivo), sin mostrar datos del cliente. */
+function firstIssue(err: z.ZodError): string {
+  const i = err.issues[0];
+  if (!i) return 'datos no válidos';
+  const field = i.path.filter((p) => typeof p === 'string').join('.') || 'cotización';
+  return i.code === 'invalid_enum_value'
+    ? `"${field}" tiene un valor desconocido (${String(i.received)})`
+    : `"${field}" no es válido`;
+}
 
 /**
  * Respaldo e importación. Acepta:
@@ -56,13 +68,45 @@ export class BackupService {
 
     const parsed = backupSchema.safeParse(normalizeBackup(data));
     if (!parsed.success) throw badRequest('El archivo no es un respaldo reconocido del cotizador.');
-    let imported = 0;
-    for (const q of parsed.data.quotes) {
+    // Fusión: agrega lo que falta, actualiza lo que cambió y no duplica lo que ya está.
+    const count = { added: 0, updated: 0, unchanged: 0, kept: 0, invalid: 0 };
+    const warnings: string[] = [];
+    for (const [i, rawQuote] of parsed.data.quotes.entries()) {
+      const one = backupQuoteSchema.safeParse(rawQuote);
+      if (!one.success) {
+        count.invalid++;
+        const num = (rawQuote as { number?: unknown } | null)?.number;
+        warnings.push(
+          `${typeof num === 'string' ? num : `Cotización #${i + 1}`}: no se importó porque ${firstIssue(one.error)}.`,
+        );
+        continue;
+      }
+      const q = one.data;
       const draft = quoteDraftSchema.parse(q);
-      this.quotes.create(draft, { number: q.number });
-      imported++;
+      const meta = q as { id?: unknown; createdAt?: unknown; updatedAt?: unknown };
+      const r = this.quotes.mergeFromBackup({
+        number: q.number,
+        draft,
+        ...(typeof meta.id === 'string' ? { id: meta.id } : {}),
+        ...(typeof meta.createdAt === 'string' ? { createdAt: meta.createdAt } : {}),
+        ...(typeof meta.updatedAt === 'string' ? { updatedAt: meta.updatedAt } : {}),
+      });
+      count[r.result]++;
+      if (r.result === 'added' && r.number !== q.number)
+        warnings.push(`${q.number} es otra cotización con ese número ya usado: se agregó como ${r.number}.`);
+      if (r.result === 'kept')
+        warnings.push(
+          `${q.number}: la versión del cotizador es más reciente que la del respaldo; no se cambió.`,
+        );
     }
-    return { imported, skipped: 0, attachments: 0, warnings: [] };
+    return {
+      imported: count.added,
+      updated: count.updated,
+      unchanged: count.unchanged,
+      skipped: count.kept + count.invalid,
+      attachments: 0,
+      warnings,
+    };
   }
 
   private importLegacy(data: unknown): BackupImportResult {

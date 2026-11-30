@@ -5,6 +5,8 @@ import { z } from 'zod';
 import type { Quote } from '@ggis/domain';
 import { AppError, badRequest, unavailable } from '../../lib/errors';
 import { validate } from '../../lib/validate';
+import { actorOf } from '../activity/activity.routes';
+import type { ActivityService } from '../activity/activity.service';
 import type { QuotesService } from '../quotes/quotes.service';
 import { buildCostAnalysisWorkbook } from '../reports/cost-analysis';
 import type { SettingsService } from '../settings/settings.service';
@@ -36,10 +38,12 @@ interface OffersDeps {
   mailer: Mailer;
   folder: OfferFolder;
   upload: Multer;
+  /** Historial de la campana (opcional: en pruebas puede no estar). */
+  activity?: ActivityService;
 }
 
 /** Envío de la oferta por correo y guardado en la carpeta de Dropbox. */
-export function offersRouter({ quotes, settings, mailer, folder, upload }: OffersDeps): Router {
+export function offersRouter({ quotes, settings, mailer, folder, upload, activity }: OffersDeps): Router {
   const r = Router();
 
   // Evita envíos en ráfaga (un error en la pantalla no debe mandar diez correos al cliente).
@@ -77,7 +81,9 @@ export function offersRouter({ quotes, settings, mailer, folder, upload }: Offer
   r.post('/:quoteId/save', upload.single('file'), async (req, res) => {
     if (!folder.enabled) throw unavailable('La carpeta de Dropbox no está configurada (OFFERS_DIR).');
     const quote = quotes.get(String(req.params.quoteId));
-    res.json(await saveFiles(quote, offerPdf(req.file)));
+    const saved = await saveFiles(quote, offerPdf(req.file));
+    activity?.recordQuote('offer_saved', 'guardó la oferta en la carpeta de Dropbox', actorOf(res), quote);
+    res.json(saved);
   });
 
   r.post('/:quoteId/email', sendLimiter, upload.single('file'), async (req, res) => {
@@ -96,6 +102,13 @@ export function offersRouter({ quotes, settings, mailer, folder, upload }: Offer
       // El seguimiento queda marcado como enviado.
       const { id: _id, number: _n, version, createdAt: _c, updatedAt: _u, ...draft } = quote;
       quotes.update(quote.id, { ...draft, followUp: { ...draft.followUp, sendStatus: 'sent' } }, version);
+      // Queda en el historial de la campana (pestaña Correo).
+      activity?.recordQuote(
+        'offer_email_sent',
+        `envió la oferta por correo a ${fields.to.join(', ')}${fields.cc.length ? ` (copia: ${fields.cc.join(', ')})` : ''}`,
+        actorOf(res),
+        quote,
+      );
       // Lo que se envió también queda en Dropbox, si está configurado.
       const saved = folder.enabled ? await saveFiles(quote, pdf).catch(() => null) : null;
       res.json({ messageId, to: fields.to, saved });

@@ -5,7 +5,7 @@ import { useDraft, useEdit } from '../store';
 
 /**
  * Textos de la oferta que no salen de otros campos (títulos, introducciones, listas…). Vienen de la
- * plantilla de la unidad de negocio; lo que se cambie aquí, o directamente sobre la oferta con
+ * plantilla de la solución elegida; lo que se cambie aquí, o directamente sobre la oferta con
  * "Editar textos", queda guardado en la cotización.
  */
 export function OfferTextsSection() {
@@ -21,8 +21,8 @@ export function OfferTextsSection() {
         Textos de la oferta
       </SectionTitle>
       <div className="sub">
-        Vienen de la plantilla de la unidad de negocio. Cámbialos aquí o directamente sobre la oferta con
-        «Editar textos»: los dos lados quedan iguales.
+        Vienen de la plantilla de la solución elegida (si es personalizada, de la unidad de negocio).
+        Cámbialos aquí o directamente sobre la oferta con «Editar textos»: los dos lados quedan iguales.
         {changed ? ` ${changed} texto${changed === 1 ? '' : 's'} cambiado${changed === 1 ? '' : 's'}.` : ''}
       </div>
       {pages.map((page) => (

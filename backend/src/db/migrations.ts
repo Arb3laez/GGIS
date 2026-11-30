@@ -102,4 +102,52 @@ export const migrations: string[] = [
      columnas 1 y 2) en una columna JSON. Se llena al arrancar con refreshSummaries. */ `
   ALTER TABLE quotes ADD COLUMN crm TEXT NOT NULL DEFAULT '{}';
   `,
+
+  /* v8 — acceso con usuario y contraseña. La contraseña se guarda como hash scrypt con sal propia;
+     la sesión guarda solo el hash (SHA-256) del token que va en la cookie, nunca el token. */ `
+  CREATE TABLE users (
+    id                    TEXT PRIMARY KEY,
+    email                 TEXT NOT NULL UNIQUE,
+    name                  TEXT NOT NULL,
+    role                  TEXT NOT NULL CHECK (role IN ('admin', 'comercial')),
+    password_hash         TEXT NOT NULL,
+    must_change_password  INTEGER NOT NULL DEFAULT 0, -- sin uso: no se obliga a cambiar la contraseña
+    disabled_at           TEXT,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL
+  );
+
+  CREATE TABLE sessions (
+    token_hash    TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    TEXT NOT NULL,
+    expires_at    TEXT NOT NULL
+  );
+  CREATE INDEX idx_sessions_user ON sessions(user_id);
+  `,
+
+  /* v9 — historial de actividad (campana): qué pasó con cada cotización, quién y cuándo, y qué
+     eventos ya vio cada usuario. El número y el cliente se copian para que el historial se lea
+     aunque la cotización se elimine después. */ `
+  CREATE TABLE activity (
+    id            TEXT PRIMARY KEY,
+    type          TEXT NOT NULL,
+    quote_id      TEXT,
+    quote_number  TEXT,
+    client_name   TEXT,
+    message       TEXT NOT NULL,
+    actor_id      TEXT,
+    actor_name    TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+  );
+  CREATE INDEX idx_activity_created ON activity(created_at DESC);
+  CREATE INDEX idx_activity_quote ON activity(quote_id);
+
+  CREATE TABLE activity_reads (
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    activity_id  TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+    read_at      TEXT NOT NULL,
+    PRIMARY KEY (user_id, activity_id)
+  );
+  `,
 ];
